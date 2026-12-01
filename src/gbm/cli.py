@@ -1,49 +1,79 @@
-"""
-GBM command-line interface (lightweight).
+"""GBM single-scenario command-line interface (v2.0).
 
-This CLI is intentionally minimal. For full features and all experiment
-drivers use the Python API directly (see experiments/*/README.md and the
-notebooks in examples/).
+Note: The `gbm run` subcommand fits one layout on a single input CSV concentration
+field (`X`, `Y`, `Z`, `Carbon`) for quick smoke tests. Multi-scenario training across
+scenario ensembles, interior/mounting masks, and weighted baselines is provided by the
+Python package API (`gbm.methods.run_method`, `gbm.geometry.extract_domain`) and
+benchmark scripts under `experiments/v2/`.
 """
+from __future__ import annotations
 
 import argparse
 import sys
+from typing import List, Optional
+
+import numpy as np
+import pandas as pd
+
+from .geometry import compute_metrics
+from .methods import run_method
+
+KNOWN_METHODS = [
+    "GBM-SV-MS",
+    "GBM-MS",
+    "GBM-Mapper-MS",
+    "BCD-Unconstrained-MS",
+    "Greedy-MS",
+    "POD-QR",
+    "SA-MS",
+    "GA-MS",
+    "PSO-MS",
+    "Uniform",
+    "Centroidal-KM",
+    "Random",
+    "GBM-2Stage",
+    "Greedy-2Stage",
+    "KMC-2Stage",
+]
 
 
-KNOWN_METHODS = ["gbm", "tda-mapper", "kmedoids", "greedy", "uniform",
-                 "random", "simulated-annealing", "PSO", "monte-carlo", "genetic"]
-
-
-def main(argv: list[str] | None = None) -> int:
+def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="gbm",
-        description="Gradient-Based Mapper (GBM) — sensor placement for scalar fields",
+        description="Single-scenario discrete sensor placement CLI (use gbm.methods Python API for multi-scenario ensembles)",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
-    p_run = sub.add_parser("run", help="Run one method on one scenario (lightweight CLI)")
+    p_run = sub.add_parser("run", help="Fit on one CSV with X,Y,Z,Carbon columns (single-field smoke CLI)")
     p_run.add_argument("csv")
-    p_run.add_argument("--method", "-c", default="gbm", choices=KNOWN_METHODS)
+    p_run.add_argument("--method", "-m", default="GBM-SV-MS", choices=KNOWN_METHODS)
     p_run.add_argument("--dim", "-d", choices=["2D", "3D"], default="3D")
-    p_run.add_argument("--gas", choices=["CO2", "NH3"], default="CO2")
-    p_run.add_argument("--cross-section", default=None)
-    p_run.add_argument("--k", default="5,10,20")
-    p_run.add_argument("--force", action="store_true")
-
-    p_deploy = sub.add_parser("deploy", help="Compute fixed deployable layouts (lightweight CLI)")
-    p_deploy.add_argument("--results-dir", default="results")
-    p_deploy.add_argument("--k", default="5,10,20")
+    p_run.add_argument("--gas", choices=["CO2", "NH3", "other"], default="CO2")
+    p_run.add_argument("--lw", type=int, default=2)
+    p_run.add_argument("--k", type=int, default=10)
+    p_run.add_argument("--seed", type=int, default=0)
 
     args = parser.parse_args(argv)
 
     if args.cmd == "run":
-        print(f"[lightweight] gbm run {args.csv} --method {args.method} --dim {args.dim} "
-              f"--gas {args.gas} --k {args.k}")
-        print("For full features, use the Python API directly.")
-        return 0
-
-    if args.cmd == "deploy":
-        print(f"[lightweight] gbm deploy --results-dir {args.results_dir} --k {args.k}")
+        df = pd.read_csv(args.csv)
+        coord_cols = ["X", "Z"] if args.dim == "2D" else ["X", "Y", "Z"]
+        coords = df[coord_cols].to_numpy(dtype=np.float32)
+        c_mat = df["Carbon"].to_numpy(dtype=np.float32)[None, :]
+        mu_vec = np.array([float(c_mat.mean())], dtype=np.float64)
+        sel, info = run_method(
+            args.method,
+            c_mat,
+            mu_vec,
+            coords,
+            k=args.k,
+            dim=args.dim,
+            lw=args.lw,
+            seed=args.seed,
+        )
+        metrics = compute_metrics(c_mat, mu_vec, sel, gas=args.gas)
+        print(f"method={args.method} k={args.k} dim={args.dim} rel_mae={metrics['rel_mae_pct']:.3f}% info={info}")
+        print(f"selected_indices={sel.tolist()}")
         return 0
 
     return 1

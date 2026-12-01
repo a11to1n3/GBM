@@ -1,0 +1,47 @@
+% Auto-generated empirical validation table (Yi 2026 & Janke 2020a Dummerstorf)
+\begin{table*}[htbp]
+\centering
+\scriptsize
+\caption{Out-of-sample evaluation on two open-access multi-condition empirical datasets. (a) \citet{yi2026pigbarn} wind-tunnel tracer gas: identical 18-method roster evaluated across 9 domain$\times k$ tasks (LOCO 6-fold \& L2CO 15-fold; mean $\pm$ SD across folds; avg rank out of 18). (b) \citet{janke2020dataset} full-scale Dummerstorf dairy barn 6-line subset selection (Leave-Wind-Sector 4-fold, $k=3$): total indoor (5,606\,h), background-subtracted excess (5,182\,h), and hour-weighted excess mean across gases. Weighted comparators appear below the horizontal rule.}
+\label{tab:experimental}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l rrr rr rr}
+\toprule
+\multicolumn{8}{c}{(a) \citet{yi2026pigbarn} Wind-Tunnel Tracer Gas (Identical 18-Method Roster Across 3D, Plane 2, \& Plane 3)} \\
+Method & 3D LOCO & Plane2 LOCO & Plane3 LOCO & Overall LOCO ($\pm$SD) & LOCO Rank & Overall L2CO ($\pm$SD) & L2CO Rank \\
+\midrule
+PSO-MS & 4.79 & 9.91 & 4.01 & \textbf{6.24$\pm$3.49} & \textbf{3.22} & 7.10$\pm$3.16 & 3.56 \\
+GA-MS & 6.70 & \textbf{9.39} & \textbf{3.92} & 6.67$\pm$4.51 & 4.33 & 7.49$\pm$3.98 & 3.78 \\
+GBM-SV-MS & 5.37 & 10.45 & 4.40 & 6.74$\pm$6.34 & 4.00 & \textbf{6.67$\pm$4.82} & \textbf{3.11} \\
+SA-MS & 6.70 & 10.31 & 4.06 & 7.02$\pm$5.72 & 4.89 & 8.09$\pm$3.87 & 4.78 \\
+GBM-Mapper-MS & 6.69 & 10.37 & 4.37 & 7.14$\pm$7.00 & 4.56 & 8.11$\pm$5.47 & 5.78 \\
+GBM-MS & \textbf{4.44} & 11.60 & 5.40 & 7.15$\pm$7.12 & 4.67 & 8.55$\pm$6.50 & 6.22 \\
+GBM-SV-NNLS (wgt.) & 6.82 & 14.41 & 5.96 & 9.07$\pm$7.12 & 6.89 & 9.59$\pm$6.53 & 7.22 \\
+BCD-Unconstrained-MS & 10.70 & 11.51 & 6.32 & 9.51$\pm$9.79 & 8.11 & 9.71$\pm$6.82 & 7.22 \\
+POD-QR-Ridge (wgt.) & 13.80 & 16.90 & 5.08 & 11.93$\pm$9.71 & 8.67 & 12.81$\pm$9.15 & 8.89 \\
+KMC-2Stage & 11.28 & 14.65 & 13.36 & 13.10$\pm$8.30 & 10.11 & 13.50$\pm$7.70 & 10.11 \\
+Greedy-MS & 11.59 & 20.63 & 9.09 & 13.77$\pm$11.34 & 11.33 & 16.02$\pm$9.03 & 11.78 \\
+POD-QR-Ridge-CV (wgt.) & 19.10 & 17.93 & 7.52 & 14.85$\pm$8.16 & 11.56 & 16.96$\pm$9.50 & 11.22 \\
+Centroidal-KM & 15.10 & 24.67 & 17.44 & 19.07$\pm$7.12 & 11.00 & 19.07$\pm$4.25 & 10.44 \\
+GBM-2Stage & 27.75 & 35.72 & 20.48 & 27.98$\pm$14.12 & 14.22 & 27.89$\pm$11.95 & 14.00 \\
+Random & 30.19 & 33.55 & 23.74 & 29.16$\pm$7.97 & 15.56 & 29.68$\pm$5.72 & 15.67 \\
+Greedy-2Stage & 25.70 & 42.25 & 20.32 & 29.42$\pm$14.22 & 15.67 & 28.27$\pm$9.92 & 15.33 \\
+POD-QR & 49.23 & 48.38 & 26.50 & 41.37$\pm$16.50 & 14.33 & 28.79$\pm$10.30 & 13.89 \\
+Uniform & 77.35 & 118.70 & 91.25 & 95.77$\pm$37.30 & 17.89 & 95.77$\pm$22.29 & 18.00 \\
+\midrule
+\multicolumn{8}{c}{(b) \citet{janke2020dataset} Full-Scale Dummerstorf Dairy Barn ($k=3$ of 6 Lines, Leave-Wind-Sector 4-Fold)} \\
+Method & Total CO$_2$ & Total NH$_3$ & Total CH$_4$ & Excess CO$_2$ & Excess NH$_3$ & Excess CH$_4$ & Hr-Wgt Exc. \\
+\midrule
+Direct-BCD-MS & \textbf{3.46$\pm$0.46} & \textbf{11.56$\pm$1.92} & \textbf{9.41$\pm$0.50} & \textbf{20.72$\pm$1.66} & \textbf{17.66$\pm$3.23} & \textbf{18.54$\pm$1.93} & \textbf{18.33} \\
+Exact-MS & \textbf{3.46$\pm$0.46} & \textbf{11.56$\pm$1.92} & \textbf{9.41$\pm$0.50} & \textbf{20.72$\pm$1.66} & \textbf{17.66$\pm$3.23} & \textbf{18.54$\pm$1.93} & \textbf{18.33} \\
+Greedy-MS & 3.73$\pm$0.66 & 15.29$\pm$3.94 & 13.47$\pm$2.92 & 23.99$\pm$7.86 & 33.71$\pm$5.72 & 26.50$\pm$5.76 & 26.29 \\
+All-Subsets-Mean & 4.54$\pm$0.22 & 18.29$\pm$1.94 & 14.02$\pm$1.11 & 26.76$\pm$2.68 & 28.42$\pm$5.01 & 27.80$\pm$3.08 & 28.08 \\
+POD-QR & 4.78$\pm$0.86 & 19.32$\pm$3.57 & 14.79$\pm$2.99 & 30.61$\pm$9.39 & 29.95$\pm$7.97 & 29.38$\pm$6.33 & 30.99 \\
+\midrule
+NNLS-Weighted (wgt.) & 3.07$\pm$0.12 & 11.71$\pm$1.88 & 9.06$\pm$0.49 & 17.54$\pm$1.90 & 17.49$\pm$3.49 & 17.81$\pm$1.17 & 17.45 \\
+POD-QR-Ridge-CV (wgt.) & 5.18$\pm$1.51 & 23.88$\pm$4.80 & 16.64$\pm$5.13 & 31.07$\pm$9.30 & 33.54$\pm$6.36 & 30.38$\pm$9.43 & 31.42 \\
+POD-QR-Ridge (wgt.) & 5.18$\pm$1.51 & 23.25$\pm$4.59 & 16.72$\pm$5.17 & 31.05$\pm$9.28 & 33.54$\pm$6.36 & 30.38$\pm$9.43 & 31.41 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}

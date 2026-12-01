@@ -1,53 +1,33 @@
 # GBM Experiments
 
-One self-contained "experiment family" per major axis of the paper.
+## Canonical v2.0 Reproducibility Suite (`experiments/v2/`)
 
-Each subdirectory is designed to feel (and be extractable) like its own small repository:
-- `README.md` with exact reproduction commands, seeds, data requirements, and expected outputs
-- `seeds.txt` (or inline documentation)
-- Minimal `run.sh` or Python entry points
-- Pointers to the full 242-scenario CFD data and result archives on Zenodo
+All results, statistics, figures, and tables in the `gbm` v2.0 manuscript are produced directly by the four standalone benchmark runners and one deterministic figure/table generator in [`experiments/v2/`](v2/):
 
-## Families
+| Script | Role | Output JSON / Artifacts |
+|--------|------|--------------------------|
+| `v2/beluva_benchmark.py` | Full 36-cell BeLuVa benchmark across all 15 equal-weight + 3 weighted comparators & 3 split protocols | `results/v2/pilot_beluva.json` |
+| `v2/ablation_study.py` | Equal-budget five-axis ablation (cover vs BCD, overlap 0–75% + nested inner-CV, geometry vs Mapper, train/test gap, relative vs absolute, 2-stage) | `results/v2/pilot_ablation.json` |
+| `v2/stress_tests.py` | 3D perturbation suite (20% noise, 30% CFD bias, 1 m unique-snapped jitter, dropout), Q2.1 perturbed-training stability, 6 mounting zones (incl. 4 m feed alley & 5.7 m truss bays), and joint CO2+NH3 ratios | `results/v2/pilot_stress_tests.json` |
+| `v2/experimental_validation.py` | Two multi-condition empirical datasets: Yi et al. (2026) wind-tunnel tracer gas (full 18-method roster) & Janke et al. (2020) Dummerstorf dairy barn (total, excess, & CO2-balance ratio) | `results/v2/pilot_experimental.json` |
+| `v2/generate_figures_and_tables.py` | Scenario-clustered block-bootstrap stats (`stats_summary.json`) + all 7 vector PDF/PNG figures and 7 LaTeX tables (`--only-tables` runs without raw CFD) | `stats_summary.json`, `fig1..fig7.pdf`, `table_*.tex` |
 
-| Family | Status | What it produces |
-|--------|--------|------------------|
-| `2d_co2/` | Minimal README + seeds | 2D monitoring-plane CO₂ results (LW2/3/4) |
-| `3d/` | Minimal README + seeds | Full 3D volume (D-1 pillars / GBM-XZ) + all baselines |
-| `nh3/` | Minimal README + seeds | NH₃ (2D + 3D) — gas-dependent behaviour |
-| `deployable_layouts/` | Full driver (`run.py`, `plot_results.py`) | Fixed-layout MAE heatmaps, rankings, CD diagrams (core paper results) |
-| `statistical_analysis/` | Core driver (`compute.py`) | Wilcoxon, Cliff’s delta, Nemenyi rankings, tables |
-| `hpo_sensitivity/` | Planned (empty) | SMAC3 + grid sweeps (overlap / lr / epochs) |
-| `robustness/` | Planned (empty) | 80/20 held-out splits (20 seeds) |
-| `runtime_benchmark/` | Planned (empty) | Wall-time measurements |
-| `ablation/` | Planned (empty) | Exploratory ablation (mapper-only vs. full GBM) |
-| `deprecated/` | Historical only | Old DBSCAN / mapper-topology prototypes (not used in revision) |
+### Quick Reproduction
 
-## How to reproduce a family
+```bash
+pip install -e ".[gpu,plotting,dev]"
+export GBM_CFD_NPZ_DIR=/path/to/cfd_npz
+export GBM_MANIFEST_PATH=/path/to/beluva_manifest.json
 
-1. From the repo root: `pip install -e ".[torch,plotting]"`
-2. `cd experiments/<family>`
-3. Follow that family’s `README.md` (and `run.sh` or the Python driver if present)
-4. Use the documented seeds
+PYTHONPATH=src python experiments/v2/beluva_benchmark.py --out results/v2/pilot_beluva.json
+PYTHONPATH=src python experiments/v2/ablation_study.py --out results/v2/pilot_ablation.json
+PYTHONPATH=src python experiments/v2/stress_tests.py --out results/v2/pilot_stress_tests.json
+PYTHONPATH=src python experiments/v2/experimental_validation.py --yi-dir ... --willink-csv ... --out results/v2/pilot_experimental.json
+PYTHONPATH=src python experiments/v2/generate_figures_and_tables.py --results-dir results/v2 --fig-dir manuscript/figures --tab-dir manuscript/tables
+```
 
-Full per-scenario JSONs and figures live in the Zenodo archives (see `../data/README.md`). Only small examples and the synthetic generator are committed here.
+---
 
-## Seeds & reproducibility
+## Legacy Pre-v2.0 Archives (Historical Only)
 
-All stochastic components use documented seeds (per-family `seeds.txt`).  
-KMeans aggregation uses `random_state=0` (or 42 in noted variants).
-
-## Relation to the paper
-
-Every figure and table in the COMPAG revision was produced from one or more of these families plus the aggregates in `../results/aggregates/`.
-
-See the top-level `README.md` and `docs/reproducibility.md` for the Data Availability statement and ready-to-paste LaTeX block.
-
-## Adding a new family
-
-Create a subdirectory with at minimum:
-- `README.md`
-- `seeds.txt`
-- `run.sh` or a Python entry point (or clear note that the family is planned)
-
-Keep large outputs out of git. This structure lets each major claim live as its own mini-project while sharing the clean `gbm` library.
+The subdirectories below (`2d_co2/`, `3d/`, `nh3/`, `deployable_layouts/`, `statistical_analysis/`, `hpo_sensitivity/`, `robustness/`, `runtime_benchmark/`, `ablation/`, `deprecated/`) belong to the superseded v0.1 exploratory codebase and are retained strictly for repository provenance. Use `experiments/v2/` for all current benchmarks and manuscript figures/tables.

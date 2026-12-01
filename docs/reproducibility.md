@@ -1,56 +1,60 @@
-# Reproducibility
+# Reproducibility Guide (`gbm` v2.0)
 
-This document is the central reference for regenerating every number, table, and figure in the COMPAG revision (COMPAG-D-26-02203).
+## 1. Datasets
 
-## Core claim
-All results can be regenerated from:
-- This GBM repository (code, minimal real scenarios, synthetic generator, experiment drivers)
-- The full 242-scenario BeLuVa high-fidelity CFD dataset + complete per-scenario result JSON archives published on Zenodo (see `data/README.md` for DOIs and direct links)
+All external benchmark datasets are publicly archived under their permanent DOIs:
 
-Only small illustrative subsets and the synthetic generator are committed here. The heavy data and full result sets live on Zenodo.
+1. **BeLuVa CFD Ensemble (242 valid scenarios; $LW\in\{2,3,4\}$, $\mathrm{CO}_2$ & $\mathrm{NH}_3$)**  
+   Zenodo: `https://doi.org/10.5281/zenodo.5879595` (Doumbia et al., 2022).  
+   Note: `Yplane_LW4_Open_For_32-0_3-2_90deg_Y0-39.csv` is empty (0 bytes) upstream and excluded cleanly (`242` complete scenarios remain: `81` LW2, `81` LW3, `80` LW4; spanning Forced `80`, Mixed `81`, and Natural `81` convection).
 
-## Exact reproduction steps per paper section
-Each `experiments/<family>/README.md` documents:
-- The exact commands or Python entry points used for that family
-- The random seeds (also recorded in `seeds.txt`)
-- Which Zenodo assets (raw scenarios or result archives) are required
-- Expected outputs (JSONs, tables, figures)
+2. **Yi, Janke & Amon (2026) — Wind-Tunnel Pig Barn Tracer Gas (6 Campaigns × 3 Planes, 490 3D Points)**  
+   Mendeley Data: `https://doi.org/10.17632/ft7tvdr7z8.1` (`Pig_barn_data.zip`).
 
-Key families and what they produce:
-- `deployable_layouts/` — fixed-layout MAE heatmaps, ranking tables, critical-difference diagrams (main results)
-- `statistical_analysis/` — Wilcoxon signed-rank tests, Cliff's delta, Nemenyi rankings
-- `3d/` and `nh3/` — all 3D (D-1 pillars) and gas-specific results
-- `2d_co2/` — 2D monitoring-plane CO₂ results across LW ratios
-- `hpo_sensitivity/`, `robustness/`, `runtime_benchmark/`, `ablation/` — planned / exploratory extensions (drivers not yet ported; see top-level reproducibility for current status)
+3. **Janke et al. (2020) — Dummerstorf Full-Scale Dairy Barn Long-Term Campaign (5,606 Complete Hours)**  
+   ATB / PUBLISSO: `https://doi.org/10.4126/FRL01-006421675` (`Final_Longterm_Dataset_with_CH4_Dummerstorf.csv`, 6 indoor lines, 4 outdoor lines, wind direction/speed/temperature).
 
-## Key deterministic elements
-- KMeans aggregation for deployable layouts: `random_state=0` (or 42 in documented variants)
-- All stochastic components: `np.random.seed(42)`, `torch.manual_seed(42)` (or per-method equivalents documented in the family)
-- All per-scenario optimizations were run once; the stored JSONs are the exact stochastic realizations used in the paper
+All compact aggregated benchmark outputs (`results/v2/pilot_*.json`, `results/v2/stats_summary.json`) are archived in this repository so every table (`manuscript/tables/*.tex`) can be verified without re-downloading the multi-gigabyte raw CFD exports.
 
-## Recommended environment
-- Python >= 3.11
-- Core dependencies from `pyproject.toml` (hard `torch>=2.0`)
-- For plotting / HPO extras: `pip install -e ".[torch,plotting,hpo,dev]"`
+## 2. Exact Verification & Reproduction Commands
 
-CPU-only torch wheels are recommended for laptops and most shared clusters:
 ```bash
-pip install torch --index-url https://download.pytorch.org/whl/cpu
-pip install -e ".[torch,plotting]"
+# 0. Install core + optional GPU/plotting extras
+pip install -e ".[gpu,plotting,dev]"
+
+# 1. CPU Unit Tests (12 synthetic checks, no raw CFD required)
+PYTHONPATH=src pytest -v tests/test_gbm_v2.py
+
+# 2. Synthetic Quickstart Smoke Test
+PYTHONPATH=src python examples/quickstart.py
+
+# 3. Held-Out BeLuVa Benchmark (15 equal-weight + 3 weighted comparators across 36 cells)
+PYTHONPATH=src python experiments/v2/beluva_benchmark.py \
+  --npz-dir data/cfd_npz --manifest data/beluva_manifest.json \
+  --lws 2,3,4 --n-splits 20 --out results/v2/pilot_beluva.json
+
+# 4. Equal-Budget Five-Axis Ablation Study (18 variants, inner-CV overlap, train/test gap)
+PYTHONPATH=src python experiments/v2/ablation_study.py \
+  --npz-dir data/cfd_npz --manifest data/beluva_manifest.json \
+  --lws 2,3,4 --n-splits 10 --out results/v2/pilot_ablation.json
+
+# 5. Engineering Stress-Tests (CFD uncertainty, Q2.1 perturbed refits, 6 mounting zones, joint CO2+NH3)
+PYTHONPATH=src python experiments/v2/stress_tests.py \
+  --npz-dir data/cfd_npz --manifest data/beluva_manifest.json \
+  --lws 2,3,4 --out results/v2/pilot_stress_tests.json
+
+# 6. Empirical Wind-Tunnel & Full-Scale Dairy Barn Validation
+PYTHONPATH=src python experiments/v2/experimental_validation.py \
+  --yi-dir path/to/4.Concentration \
+  --willink-csv path/to/Final_Longterm_Dataset_with_CH4_Dummerstorf.csv \
+  --out results/v2/pilot_experimental.json
+
+# 7. Regenerate Publication Tables Only (no raw CFD required; uses archived results/v2/*.json)
+PYTHONPATH=src python experiments/v2/generate_figures_and_tables.py \
+  --only-tables --results-dir results/v2 --tab-dir manuscript/tables
+
+# 8. Regenerate All 7 Figures + 7 LaTeX Tables + stats_summary.json (requires BeLuVa NPZs for Figs. 1 & 5)
+PYTHONPATH=src python experiments/v2/generate_figures_and_tables.py \
+  --results-dir results/v2 --fig-dir manuscript/figures --tab-dir manuscript/tables \
+  --npz-dir data/cfd_npz --manifest data/beluva_manifest.json
 ```
-
-CUDA wheels are only needed for the heaviest full-suite runs; the code itself is small.
-
-## Data Availability statement (ready to paste into the paper or response letter)
-The high-fidelity CFD dataset analysed in this study is publicly available on Zenodo at \citep{CFDdata}. Code, seeds, hyperparameters, and minimal data subsets are available at https://github.com/a11to1n3/GBM. Processed result tables and figure data will be given on request. Exact commands to regenerate every figure and table appear in the `experiments/` directory of this repository.
-
-## Paper-ready LaTeX block (Data & Code Availability)
-```latex
-\section*{Data and Code Availability}
-The high-fidelity CFD dataset analysed in this study is publicly available on Zenodo at \citep{CFDdata}.
-Code, seeds, hyperparameters, and minimal data subsets are available at \url{https://github.com/a11to1n3/GBM}.
-Processed result tables and figure data will be archived with the accepted article.
-Exact commands to regenerate every figure and table appear in the \texttt{experiments/} directory of this repository.
-```
-
-See the individual family READMEs for the precise commands that produced each figure and table in the revision.

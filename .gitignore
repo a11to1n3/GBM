@@ -141,7 +141,10 @@ dmypy.json
 cython_debug/
 
 # GBM-specific: large data, results, generated artifacts, research clutter
-results/
+results/*
+!results/v2/
+results/v2/*
+!results/v2/*.json
 results_fair/
 results_nh3/
 results_backups/
@@ -159,6 +162,7 @@ data/*.log
 
 # Generated figures, logs, LaTeX intermediates, accuracy outputs
 *.pdf
+!manuscript/figures/*.pdf
 *.png
 *.log
 *.aux

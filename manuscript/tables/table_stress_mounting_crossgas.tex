@@ -1,0 +1,46 @@
+% Auto-generated complete 15+3 deployment stress-tests + Q2.1 stability table
+\begin{table*}[htbp]
+\centering
+\scriptsize
+\caption{(a) Complete 3D $k=10$ stress-test suite across ALL 15 equal-weight methods and 3 weighted comparators ($LW\in\{2,3,4\}$, 10 splits, Rel MAE \%): clean, 20\% multiplicative noise, 30\% smooth CFD bias, 1.0\,m unique-snapped jitter, 2-sensor dropout, and overhead ($Y\ge 3$\,m). With live-weight renormalisation on 2-sensor dropout, errors are \texttt{GBM-SV-NNLS}: 8.99\% CO$_2$ / 12.14\% NH$_3$; \texttt{POD-QR-Ridge-CV}: 38.10\% CO$_2$ / 49.38\% NH$_3$; \texttt{POD-QR-Ridge}: 35.92\% CO$_2$ / 47.78\% NH$_3$. (b) Re-optimised sensor location sensitivity (Hungarian displacement $\Delta q$ in m and clean held-out MAE change) under 20\% smooth training bias and $\pm 25\%$ asymmetric zone misspecification.}
+\label{tab:stress_mounting}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l rrrrrr rrrrrr}
+\toprule
+\multicolumn{13}{c}{(a) 3D $k=10$ Perturbation Robustness Suite (Equal-Weight Columns Best in \textbf{Bold})} \\
+ & \multicolumn{6}{c}{3D CO$_2$ ($k=10$)} & \multicolumn{6}{c}{3D NH$_3$ ($k=10$)} \\
+\cmidrule(lr){2-7} \cmidrule(lr){8-13}
+Method & Clean & Noise20 & Bias30 & Jit1.0m & Drop2 & Overh. & Clean & Noise20 & Bias30 & Jit1.0m & Drop2 & Overh. \\
+\midrule
+GBM-SV-MS & \textbf{6.01} & \textbf{8.27} & 10.37 & 8.84 & 9.08 & 7.07 & 9.18 & 11.27 & 13.25 & 13.42 & 12.47 & 9.17 \\
+GBM-MS & 6.46 & 8.68 & 10.51 & 8.78 & 9.27 & 6.82 & \textbf{8.47} & \textbf{10.40} & \textbf{12.03} & 12.45 & 11.53 & \textbf{8.76} \\
+GBM-Mapper & 6.20 & 8.56 & 10.94 & 9.17 & 9.39 & -- & 9.15 & 10.99 & 13.03 & 13.42 & 11.68 & -- \\
+BCD-Uncon. & 6.37 & 8.42 & \textbf{10.33} & 8.53 & 8.84 & \textbf{6.82} & 9.58 & 11.29 & 13.38 & 13.02 & 11.80 & 9.52 \\
+SA-MS & 6.86 & 8.76 & 10.96 & 8.53 & 9.86 & 7.50 & 9.26 & 11.18 & 12.95 & 12.82 & 12.70 & 9.31 \\
+GA-MS & 6.90 & 8.93 & 11.65 & 9.13 & 9.95 & -- & 8.74 & 10.53 & 12.58 & 12.44 & 11.80 & -- \\
+PSO-MS & 6.54 & 8.69 & 10.91 & \textbf{8.23} & 9.72 & -- & 9.77 & 11.52 & 13.46 & \textbf{12.03} & 13.04 & -- \\
+Greedy-MS & 7.26 & 8.97 & 11.42 & 8.61 & \textbf{8.74} & -- & 9.34 & 11.15 & 12.94 & 12.20 & \textbf{11.19} & -- \\
+GBM-2Stg & 12.58 & 13.68 & 15.58 & 12.10 & 13.57 & 14.42 & 15.81 & 16.97 & 17.91 & 15.37 & 16.94 & 17.19 \\
+Greedy-2Stg & 15.08 & 15.85 & 16.53 & 14.55 & 15.77 & -- & 13.92 & 15.36 & 16.75 & 13.58 & 15.51 & -- \\
+KMC-2Stg & 16.80 & 17.45 & 18.44 & 14.74 & 17.71 & -- & 15.10 & 16.37 & 17.75 & 14.81 & 16.41 & -- \\
+Cent.-KM & 17.15 & 17.74 & 18.88 & 16.79 & 18.11 & 18.68 & 16.39 & 17.62 & 18.61 & 15.93 & 17.62 & 18.50 \\
+Uniform & 11.87 & 13.03 & 14.64 & 11.47 & 12.81 & 19.95 & 15.35 & 16.21 & 17.41 & 15.19 & 16.04 & 19.35 \\
+Random & 13.15 & 14.45 & 15.88 & 13.92 & 15.07 & -- & 20.40 & 21.35 & 23.61 & 20.12 & 22.79 & -- \\
+POD-QR & 107.49 & 107.82 & 106.98 & 60.75 & 107.79 & -- & 349.95 & 347.33 & 354.68 & 156.17 & 350.02 & -- \\
+\midrule
+SV-NNLS (wgt.) & 5.94 & 8.33 & 10.41 & 8.72 & 19.51 & -- & 8.91 & 11.04 & 13.03 & 13.17 & 20.73 & -- \\
+POD-RidgeCV (wgt.) & 33.60 & 34.42 & 35.32 & 47.40 & 43.36 & -- & 48.25 & 48.43 & 49.18 & 63.19 & 55.06 & -- \\
+POD-Ridge (wgt.) & 31.32 & 32.45 & 33.60 & 45.07 & 41.91 & 13.87 & 45.41 & 46.00 & 47.22 & 60.47 & 53.59 & 16.06 \\
+\midrule
+\multicolumn{13}{c}{(b) Location Sensitivity to Perturbed Training CFD (3D $k=10$, Mean Hungarian Displacement $\Delta q$ \& Clean Held-Out MAE)} \\
+Method & \multicolumn{3}{c}{CO$_2$ Bias20 ($\Delta q$ / Clean $\to$ Refit)} & \multicolumn{3}{c}{CO$_2$ ZoneAsym ($\Delta q$ / Clean $\to$ Refit)} & \multicolumn{3}{c}{NH$_3$ Bias20 ($\Delta q$ / Clean $\to$ Refit)} & \multicolumn{3}{c}{NH$_3$ ZoneAsym ($\Delta q$ / Clean $\to$ Refit)} \\
+\midrule
+GBM-SV-MS & \multicolumn{3}{c}{8.49\,m / 6.01$\to$12.53\%} & \multicolumn{3}{c}{8.43\,m / 6.01$\to$8.46\%} & \multicolumn{3}{c}{9.21\,m / 9.18$\to$10.06\%} & \multicolumn{3}{c}{9.90\,m / 9.18$\to$9.04\%} \\
+GBM-MS & \multicolumn{3}{c}{9.12\,m / 6.46$\to$11.79\%} & \multicolumn{3}{c}{9.01\,m / 6.46$\to$9.57\%} & \multicolumn{3}{c}{10.33\,m / 8.47$\to$9.75\%} & \multicolumn{3}{c}{10.26\,m / 8.47$\to$8.83\%} \\
+BCD-Uncon. & \multicolumn{3}{c}{11.41\,m / 6.37$\to$14.43\%} & \multicolumn{3}{c}{12.04\,m / 6.37$\to$12.50\%} & \multicolumn{3}{c}{10.79\,m / 9.58$\to$10.99\%} & \multicolumn{3}{c}{10.93\,m / 9.58$\to$9.50\%} \\
+SA-MS & \multicolumn{3}{c}{11.70\,m / 6.86$\to$8.87\%} & \multicolumn{3}{c}{11.78\,m / 6.86$\to$8.60\%} & \multicolumn{3}{c}{11.43\,m / 9.26$\to$9.74\%} & \multicolumn{3}{c}{11.61\,m / 9.26$\to$10.30\%} \\
+POD-QR & \multicolumn{3}{c}{7.53\,m / 107.49$\to$102.11\%} & \multicolumn{3}{c}{9.53\,m / 107.49$\to$92.72\%} & \multicolumn{3}{c}{8.98\,m / 349.95$\to$360.51\%} & \multicolumn{3}{c}{14.50\,m / 349.95$\to$355.08\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}

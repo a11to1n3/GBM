@@ -1,0 +1,57 @@
+% Auto-generated 6-zone mounting feasibility & cross-gas / CO2-balance ratio table
+\begin{table*}[htbp]
+\centering
+\scriptsize
+\caption{(a) Physical mounting-zone feasibility across all 6 functional zones (10 splits; mean Rel MAE \% across $LW\in\{2,3,4\}, k\in\{5,10,20\}$), including $\ge 4.0$\,m drive-through feed-alley clearance and 5.7\,m roof-truss attachment bays; (b) single-gas cross-transfer vs joint CO$_2$+NH$_3$ placement evaluated on CO$_2$ (\% and ppm), passive-tracer NH$_3$ (\% relative only), and the CO$_2$-balance excess ratio $\Delta$NH$_3$/$\Delta$CO$_2$ (\%).}
+\label{tab:mounting_crossgas}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{ll rrrrrr c}
+\toprule
+\multicolumn{9}{c}{(a) Physical Mounting-Zone Feasibility (Mean Rel MAE \% Across $LW\in\{2,3,4\}$ and $k\in\{5,10,20\}$)} \\
+Method & Gas & Full 3D & Overh. ($\ge 3$m) & 4m Alley & 5.7m Truss & Roof-Near & 2D Plane & Mean $Y$ (Full / Overh. / Truss) \\
+\midrule
+GBM-SV-MS & CO$_2$ & \textbf{6.26\%} & 7.08\% & 7.26\% & \textbf{7.06\%} & 12.67\% & \textbf{7.80\%} & 4.31 / 4.40 / 4.40\,m \\
+GBM-MS & CO$_2$ & 6.46\% & \textbf{7.05\%} & 7.60\% & 7.30\% & \textbf{12.63\%} & 8.18\% & 4.52 / 4.44 / 4.31\,m \\
+BCD-Uncon. & CO$_2$ & 6.78\% & 7.18\% & \textbf{7.23\%} & 7.13\% & 12.79\% & 8.07\% & -- \\
+SA-MS & CO$_2$ & 6.87\% & 7.89\% & 8.32\% & 7.94\% & 14.21\% & 8.68\% & -- \\
+GBM-2Stg & CO$_2$ & 12.23\% & 15.13\% & 15.56\% & 15.96\% & 21.35\% & 13.29\% & -- \\
+Cent.-KM & CO$_2$ & 14.51\% & 16.92\% & 18.39\% & 18.59\% & 25.66\% & 20.89\% & -- \\
+Uniform & CO$_2$ & 15.92\% & 21.31\% & 21.33\% & 22.07\% & 27.59\% & 22.12\% & -- \\
+POD-Ridge (wgt.) & CO$_2$ & 33.56\% & 17.57\% & 17.23\% & 17.20\% & 16.87\% & 19.88\% & -- \\
+\midrule
+GBM-SV-MS & NH$_3$ & 9.44\% & 9.40\% & \textbf{9.16\%} & \textbf{8.76\%} & \textbf{13.63\%} & 9.45\% & 3.90 / 3.92 / 4.11\,m \\
+GBM-MS & NH$_3$ & \textbf{9.15\%} & \textbf{9.14\%} & 9.52\% & 9.21\% & 13.77\% & 9.39\% & 4.01 / 4.14 / 4.24\,m \\
+BCD-Uncon. & NH$_3$ & 9.60\% & 9.42\% & 9.50\% & 9.53\% & 14.09\% & \textbf{9.32\%} & -- \\
+SA-MS & NH$_3$ & 9.53\% & 9.72\% & 10.54\% & 9.52\% & 14.29\% & 9.66\% & -- \\
+GBM-2Stg & NH$_3$ & 14.74\% & 16.61\% & 17.15\% & 16.88\% & 17.26\% & 12.71\% & -- \\
+Cent.-KM & NH$_3$ & 15.56\% & 17.56\% & 18.15\% & 17.92\% & 21.51\% & 14.45\% & -- \\
+Uniform & NH$_3$ & 16.98\% & 19.89\% & 19.92\% & 21.58\% & 23.49\% & 15.37\% & -- \\
+POD-Ridge (wgt.) & NH$_3$ & 47.42\% & 17.37\% & 16.52\% & 16.15\% & 17.82\% & 18.76\% & -- \\
+\midrule
+\multicolumn{9}{c}{(b) Single-Gas Cross-Transfer vs Joint CO$_2$+NH$_3$ Placement \& CO$_2$-Balance Ratio Error (Mean Across $LW, k$)} \\
+Domain & Method & \multicolumn{2}{l}{Train Policy} & CO$_2$ MAE & NH$_3$ MAE (rel.) & CO$_2$ (ppm) & \multicolumn{2}{r}{$\Delta$NH$_3$/$\Delta$CO$_2$ Ratio MAE (\%)} \\
+\midrule
+3D Full & GBM-SV-MS & \multicolumn{2}{l}{Train CO$_2$ only} & \textbf{6.26\%} & 15.04\% & \textbf{3.00} & \multicolumn{2}{r}{16.07\%} \\
+3D Full & GBM-SV-MS & \multicolumn{2}{l}{Train NH$_3$ only} & 11.96\% & 9.44\% & 5.02 & \multicolumn{2}{r}{15.14\%} \\
+3D Full & GBM-SV-MS & \multicolumn{2}{l}{\textbf{Joint CO$_2$+NH$_3$}} & 6.54\% & 9.13\% & 3.11 & \multicolumn{2}{r}{10.57\%} \\
+3D Full & GBM-MS & \multicolumn{2}{l}{Train CO$_2$ only} & 6.46\% & 15.15\% & 3.08 & \multicolumn{2}{r}{15.75\%} \\
+3D Full & GBM-MS & \multicolumn{2}{l}{Train NH$_3$ only} & 12.12\% & 9.15\% & 4.79 & \multicolumn{2}{r}{14.49\%} \\
+3D Full & GBM-MS & \multicolumn{2}{l}{\textbf{Joint CO$_2$+NH$_3$}} & 6.75\% & \textbf{8.97\%} & 3.19 & \multicolumn{2}{r}{\textbf{10.37\%}} \\
+\midrule
+3D Overh. & GBM-SV-MS & \multicolumn{2}{l}{Train CO$_2$ only} & 7.08\% & 15.01\% & \textbf{3.36} & \multicolumn{2}{r}{15.84\%} \\
+3D Overh. & GBM-SV-MS & \multicolumn{2}{l}{Train NH$_3$ only} & 15.34\% & 9.40\% & 5.85 & \multicolumn{2}{r}{14.81\%} \\
+3D Overh. & GBM-SV-MS & \multicolumn{2}{l}{\textbf{Joint CO$_2$+NH$_3$}} & 7.22\% & 9.42\% & 3.46 & \multicolumn{2}{r}{11.28\%} \\
+3D Overh. & GBM-MS & \multicolumn{2}{l}{Train CO$_2$ only} & \textbf{7.05\%} & 15.19\% & 3.43 & \multicolumn{2}{r}{15.79\%} \\
+3D Overh. & GBM-MS & \multicolumn{2}{l}{Train NH$_3$ only} & 14.76\% & \textbf{9.14\%} & 5.82 & \multicolumn{2}{r}{14.60\%} \\
+3D Overh. & GBM-MS & \multicolumn{2}{l}{\textbf{Joint CO$_2$+NH$_3$}} & 7.37\% & 9.39\% & 3.55 & \multicolumn{2}{r}{\textbf{10.96\%}} \\
+\midrule
+2D Plane & GBM-SV-MS & \multicolumn{2}{l}{Train CO$_2$ only} & \textbf{7.80\%} & 13.78\% & \textbf{3.73} & \multicolumn{2}{r}{15.71\%} \\
+2D Plane & GBM-SV-MS & \multicolumn{2}{l}{Train NH$_3$ only} & 19.67\% & 9.45\% & 7.03 & \multicolumn{2}{r}{17.45\%} \\
+2D Plane & GBM-SV-MS & \multicolumn{2}{l}{\textbf{Joint CO$_2$+NH$_3$}} & 8.30\% & \textbf{9.38\%} & 3.77 & \multicolumn{2}{r}{\textbf{12.62\%}} \\
+2D Plane & GBM-MS & \multicolumn{2}{l}{Train CO$_2$ only} & 8.18\% & 14.32\% & 3.90 & \multicolumn{2}{r}{16.00\%} \\
+2D Plane & GBM-MS & \multicolumn{2}{l}{Train NH$_3$ only} & 21.22\% & 9.39\% & 7.30 & \multicolumn{2}{r}{17.47\%} \\
+2D Plane & GBM-MS & \multicolumn{2}{l}{\textbf{Joint CO$_2$+NH$_3$}} & 8.66\% & 9.73\% & 3.98 & \multicolumn{2}{r}{13.00\%} \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}

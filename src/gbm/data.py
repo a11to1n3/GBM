@@ -1,15 +1,28 @@
 """
-Centralised data loading and barn-interior masking for GBM.
+Legacy data loading helpers (DEPRECATED in GBM v2.0).
 
-All experiment scripts should eventually go through the functions here
-instead of duplicating the barn_inside heuristic + CSV renaming logic.
+.. deprecated:: 2.0.0
+    This module retains the Round-1/Round-2 rectangular ``W = 100 * lw_ratio``
+    heuristic that did not isolate the pitched gable-roof interior airspace.
+    Use :mod:`gbm.geometry` (:func:`~gbm.geometry.load_beluva_lw`,
+    :func:`~gbm.geometry.extract_domain`, :func:`~gbm.geometry.fit_gable_roof_mask`)
+    for all v2.0 workflows.
 """
 
 from __future__ import annotations
 
+import warnings
+
 import numpy as np
 import pandas as pd
 from typing import Tuple
+
+warnings.warn(
+    "gbm.data is deprecated in GBM v2.0 (retains legacy rectangular masking); "
+    "use gbm.geometry (load_beluva_lw, extract_domain, fit_gable_roof_mask) instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 
 def load_barn_scenario(
@@ -18,10 +31,16 @@ def load_barn_scenario(
     lw_from_filename: bool = True,
 ) -> Tuple[pd.DataFrame, np.ndarray, float, int]:
     """
-    Load a combined scenario CSV and return (nodes_df, barn_inside_mask, global_mean, lw_ratio).
+    Load a combined scenario CSV using the legacy rectangular heuristic (deprecated).
 
-    This is the single source of truth for the historic barn_inside heuristic.
+    Prefer :func:`gbm.geometry.load_beluva_lw` and :func:`gbm.geometry.extract_domain`.
     """
+    warnings.warn(
+        "gbm.data.load_barn_scenario is deprecated in GBM v2.0; "
+        "use gbm.geometry.load_beluva_lw and gbm.geometry.extract_domain instead.",
+        DeprecationWarning,
+        stacklevel=2,
+    )
     df = pd.read_csv(csv_path)
     if "Unnamed: 0" in df.columns:
         df = df.drop(columns=["Unnamed: 0"])

@@ -1,0 +1,35 @@
+% Auto-generated equal-budget 5-axis ablation table
+\begin{table*}[htbp]
+\centering
+\small
+\caption{Equal-budget five-axis ablation study (10 stratified splits + 3-fold OOD CV; $LW\in\{2,3,4\}, k\in\{5,10,20\}$). All BCD variants run under identical 3-start, $T\le 25$ sweep budgets (empirical sweep-cap hit rate for \texttt{SV-ov50}: 0.0\% max across cells). ``Gap'' equals Test minus Train Rel MAE; ``Multi-Pool'' gives the measured fraction of domain points belonging to $>1$ pool.}
+\label{tab:ablation}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{l rrrr r c r c c r}
+\toprule
+ & \multicolumn{7}{c}{Stratified 80/20 (10 splits)} & Leave-Reg. & Leave-Ang. & Meas. \\
+\cmidrule(lr){2-8}
+Variant & 3D CO$_2$ & 2D CO$_2$ & 3D NH$_3$ & 2D NH$_3$ & Train & Test $\pm$ SD & Gap & Overall & Overall & Multi-Pool \\
+\midrule
+Axis 1: Cover-Centroid (no opt.) & 13.40 & 19.96 & 15.80 & 14.48 & 16.06 & 15.91$\pm$1.90 & -0.15 & 16.03 & 16.01 & -- \\
+Axis 1: Cover-Median (no BCD) & 14.72 & 13.15 & 15.29 & 14.52 & 14.35 & 14.42$\pm$3.06 & +0.07 & 14.72 & 15.16 & -- \\
+Axis 2: Rect 0\% overlap (disjoint) & 6.55 & \textbf{7.54} & 8.88 & 9.56 & 3.51 & 8.14$\pm$1.75 & +4.62 & 10.58 & 12.86 & 0.0\% \\
+Axis 2: Rect 25\% pad & 6.46 & 8.08 & 8.93 & 9.48 & 3.49 & 8.24$\pm$1.64 & +4.75 & 10.77 & 12.51 & 28.8\% \\
+Axis 2: Rect 50\% pad (\texttt{GBM-MS}) & 6.46 & 8.18 & 9.15 & 9.39 & 3.49 & 8.29$\pm$1.76 & +4.81 & 10.94 & 12.36 & 53.1\% \\
+Axis 2: Rect 75\% pad & 6.59 & 7.78 & 9.29 & 9.37 & 3.47 & 8.26$\pm$1.78 & +4.79 & 11.39 & 13.09 & 73.6\% \\
+Axis 2: Soft-Voronoi 0\% (disjoint) & 6.27 & 7.81 & \textbf{8.67} & 9.47 & 3.51 & 8.06$\pm$1.61 & +4.55 & \textbf{10.37} & 12.06 & 0.0\% \\
+Axis 2: Soft-Voronoi 25\% & 6.36 & 7.67 & 8.87 & 9.31 & 3.46 & \textbf{8.05$\pm$1.66} & +4.60 & 10.53 & 11.96 & 17.5\% \\
+Axis 2: Soft-Voronoi 50\% (\texttt{GBM-SV-MS}) & 6.26 & 7.80 & 9.44 & 9.45 & 3.49 & 8.24$\pm$1.62 & +4.74 & 10.46 & 11.97 & 30.7\% \\
+Axis 2: Soft-Voronoi 75\% & \textbf{6.14} & 7.78 & 9.64 & 9.45 & 3.46 & 8.25$\pm$1.83 & +4.79 & 10.47 & 12.39 & 41.3\% \\
+Axis 2: Soft-Voronoi Nested Inner-CV & 6.16 & 7.64 & 9.32 & \textbf{9.19} & 3.47 & 8.08$\pm$1.77 & +4.61 & 10.44 & \textbf{11.45} & -- \\
+Axis 3: 1Axis-$Z$ 50\% pad & 6.67 & 8.10 & 9.09 & 9.48 & 3.54 & 8.33$\pm$1.71 & +4.80 & 10.74 & 12.60 & 44.3\% \\
+Axis 3: 3Axis-$XYZ$ 50\% (3D; $k=5\to XZ$) & 6.56 & -- & 9.38 & -- & 2.92 & 7.97$\pm$1.72 (3D) & +5.05 & 10.42 (3D) & 11.87 (3D) & 56.3\% \\
+Axis 3: TDA Quantile-Lens Mapper 50\% & 6.48 & 7.89 & 9.55 & 9.62 & 3.59 & 8.39$\pm$1.76 & +4.79 & 10.78 & 12.73 & -- \\
+Axis 3: Unconstrained BCD (3 starts, $T\le 25$) & 6.78 & 8.07 & 9.60 & 9.32 & \textbf{3.31} & 8.44$\pm$1.79 & +5.13 & 11.02 & 13.15 & -- \\
+Axis 3: Unconstrained cont. from SV-50\% & 6.26 & 7.76 & 9.44 & 9.50 & 3.44 & 8.24$\pm$1.61 & +4.80 & 10.47 & 11.98 & -- \\
+Axis 4: Raw Absolute MAE Obj. & 7.24 & 8.87 & 9.35 & 9.96 & 4.29 & 8.86$\pm$1.91 & +4.56 & 11.31 & 12.25 & -- \\
+Axis 5: Legacy Two-Stage K-Means & 12.23 & 13.29 & 14.74 & 12.71 & 13.24 & 13.24$\pm$2.39 & +0.01 & 13.94 & 13.83 & -- \\
+\bottomrule
+\end{tabular}%
+}
+\end{table*}

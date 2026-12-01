@@ -1,7 +1,20 @@
-"""GBM Baselines package (8/8 real implementations).
+"""Legacy GBM v1/Round-2 Baselines package (DEPRECATED in GBM v2.0).
 
-All baselines now have actual ported code (2D + 3D where available in originals).
+.. deprecated:: 2.0.0
+    Retained solely for historical Round-1/Round-2 reproducibility.
+    All scale-invariant, gable-masked v2.0 comparators (``GBM-SV-MS``, ``GBM-MS``,
+    ``GBM-Mapper-MS``, ``BCD-Unconstrained-MS``, ``SA-MS``, ``GA-MS``, ``PSO-MS``,
+    ``Greedy-MS``, ``POD-QR``, ``fit_pod_qr_ridge``, ``Uniform``, ``Centroidal-KM``,
+    ``Random``, and two-stage baselines) live in :mod:`gbm.methods`.
 """
+
+import warnings
+
+warnings.warn(
+    "gbm.baselines is deprecated in GBM v2.0; use gbm.methods (run_method, fit_pod_qr_ridge, solve_bcd) instead.",
+    DeprecationWarning,
+    stacklevel=2,
+)
 
 from . import (
     kmedoids,

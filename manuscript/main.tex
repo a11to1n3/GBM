@@ -1,0 +1,527 @@
+%% Manuscript for Computers and Electronics in Agriculture (COMPAG)
+\documentclass[authoryear,preprint,review,12pt]{elsarticle}
+
+\usepackage{lineno}
+\usepackage{iftex}
+\ifPDFTeX
+\usepackage[utf8]{inputenc}
+\fi
+\usepackage[T1]{fontenc}
+\usepackage[english]{babel}
+\usepackage[top=0.72in,bottom=0.95in,left=0.92in,right=0.92in,footskip=34pt]{geometry}
+\usepackage{graphicx}
+\usepackage[section]{placeins}
+\usepackage{mathptmx}
+\usepackage{booktabs}
+\usepackage{xcolor}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{amssymb}
+\usepackage{amsmath}
+\usepackage{amsthm}
+\usepackage{xspace}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage{siunitx}
+
+\hypersetup{
+  hidelinks,
+  pdfauthor={Anh-Duy Pham et al.},
+  pdftitle={Spatially Stratified Multi-Scenario Discrete Optimisation for Robust Gas Sensor Placement in Naturally Ventilated Livestock Buildings}
+}
+\emergencystretch=5em
+\sisetup{
+  table-number-alignment = center,
+  table-text-alignment   = center,
+  detect-weight          = true
+}
+
+\newtheorem{definition}{Definition}
+\newtheorem{theorem}{Theorem}
+\newtheorem{lemma}{Lemma}
+\newtheorem{proposition}{Proposition}
+\newtheorem{remark}{Remark}
+
+\newcommand{\COtwo}{CO\textsubscript{2}\xspace}
+\newcommand{\NHthree}{NH\textsubscript{3}\xspace}
+\newcommand{\CHfour}{CH\textsubscript{4}\xspace}
+\newcommand{\COtwoNHthree}{\mbox{CO$_2$+NH$_3$}\xspace}
+\newcommand{\R}{\mathbb{R}\xspace}
+\newcommand{\reftofig}[1]{Fig.~\ref{#1}}
+\newcommand{\reftotab}[1]{Table~\ref{#1}}
+\newcommand{\reftosec}[1]{Section~\ref{#1}}
+
+\journal{Computers and Electronics in Agriculture}
+\renewcommand{\thefnote}{\ifcase\value{fnote}\or$\dagger$\else\arabic{fnote}\fi}
+\makeatletter
+\def\ps@pprintTitle{%
+  \let\@oddhead\@empty\let\@evenhead\@empty
+  \def\@oddfoot{\reset@font\footnotesize\itshape Preprint submitted to \@journal\hfill\today}%
+  \let\@evenfoot\@oddfoot}
+\makeatother
+
+\begin{document}
+\linenumbers
+
+\begin{frontmatter}
+
+\title{Spatially Stratified Multi-Scenario Discrete Optimisation for Robust Gas Sensor Placement in Naturally Ventilated Livestock Buildings}
+
+\author[first,fifth,seventh]{Anh-Duy Pham\corref{cor1}\fnref{fn1}}
+\ead{anh-duy.pham@uni-wuerzburg.de}
+\author[fifth]{Sabrina Hempel}
+\author[fifth]{Ali Alaei}
+\author[fifth]{Abhijith Srinivas Bidaralli}
+\author[fifth]{David Janke}
+\author[fifth,sixth]{Thomas Amon}
+\author[first,second,fourth]{Martin Atzmueller}
+\author[first,third]{Tim R{\"o}mer}
+
+\cortext[cor1]{Corresponding author}
+\fntext[fn1]{Work conducted at Osnabr{\"u}ck University and the Leibniz Institute for Agricultural Engineering and Bioeconomy (ATB).}
+
+\affiliation[first]{organization={Joint Lab Artificial Intelligence \& Data Science, Osnabr{\"u}ck University}, city={Osnabr{\"u}ck}, country={Germany}}
+\affiliation[second]{organization={Semantic Information Systems Group, Osnabr{\"u}ck University}, city={Osnabr{\"u}ck}, country={Germany}}
+\affiliation[third]{organization={Institute of Mathematics, Osnabr{\"u}ck University}, city={Osnabr{\"u}ck}, country={Germany}}
+\affiliation[fourth]{organization={DFKI, Research Dept.\ Cooperative and Autonomous Systems}, city={Osnabr{\"u}ck}, country={Germany}}
+\affiliation[fifth]{organization={Leibniz Institute for Agricultural Engineering and Bioeconomy (ATB)}, city={Potsdam}, country={Germany}}
+\affiliation[sixth]{organization={Institute of Animal Hygiene and Environmental Health, FU Berlin}, city={Berlin}, country={Germany}}
+\affiliation[seventh]{organization={Chair of Logistics and Quantitative Methods, University of W{\"u}rzburg}, city={W{\"u}rzburg}, country={Germany}}
+
+\begin{abstract}
+{\linespread{1.12}\selectfont
+Estimating barn-wide spatial-mean gas concentrations in naturally ventilated (NV) livestock buildings requires a fixed set of $k$ stationary sensors or passive sampling inlets that remain accurate across shifting wind speeds, wind directions, curtain openings, and buoyancy regimes. Strictly scoped to indoor spatial-mean estimation (distinct from outflow-weighted exhaust concentrations and full emission inventories that also require independent ventilation and background data), we evaluate spatially stratified multi-scenario discrete block coordinate descent (\texttt{BCD}) across 15 equal-weight and 3 linearly weighted methods. Across 242 BeLuVa CFD scenarios ($LW\in\{2,3,4\}$; forced, mixed, and natural convection; 2D and 3D; \COtwo and scaled tracer \NHthree; 36 cells), horizontal Soft-Voronoi stratification (\texttt{GBM-SV-MS}) ranks first under Stratified 80/20 (avg rank 2.97, held-out relative MAE $8.33\pm 1.75\%$, $3.39$\,ppm \COtwo) and Leave-Regime-Out (4.08, $10.46\%$), while simulated annealing leads Leave-Angle-Out (4.42, $11.57\%$ vs 5.42, $11.97\%$ \texttt{GBM-SV-MS}), outperforming unconstrained BCD ($13.15\%$), two-stage \emph{k}-means ($13.38$--$13.87\%$), uniform grids ($17.65\%$), and ridge-weighted \texttt{POD-QR} ($30.30\%$, $36/36$ wins). Equal-budget ablations reveal why geometry beats concentration-lens TDA Mapper ($8.51\%$) via structural regularisation. External validation on wind-tunnel tracer data (\texttt{GBM-SV-MS} ranks 1st on L2CO, $6.67\pm 4.82\%$) and 5,606-h full-scale dairy barn data (CO$_2$-balance ratio MAE $14.51\%$ at $k=4$) confirms practical value alongside overhead ($\ge 3$--$4$\,m) and 5.7\,m truss-bay mounting ($7.06\%$ \COtwo).
+\par}
+\end{abstract}
+
+\begin{keyword}
+Sensor placement \sep Indoor air quality \sep Livestock buildings \sep Discrete optimisation \sep Block coordinate descent \sep Computational Fluid Dynamics
+\end{keyword}
+
+\end{frontmatter}
+
+\clearpage
+\section*{Highlights}
+\begin{itemize}
+\item Multi-scenario discrete BCD matches pneumatic equal-flow sensor manifolds.
+\item Soft-Voronoi covers rank 1st on BeLuVa CFD (8.33 +/- 1.75\% held-out MAE).
+\item Spatial cover regularisation cuts OOD error vs unconstrained search \& K-means.
+\item Validated on wind-tunnel tracer (L2CO \#1) and 5,606-h full-scale barn data.
+\item Overhead (>=3m), 5.7m truss \& joint CO2+NH3 manifolds cut ratio MAE by 34\%.
+\end{itemize}
+
+\section{Introduction}
+\label{sec:intro}
+
+Monitoring indoor gas concentrations inside naturally ventilated (NV) livestock buildings is critical for animal welfare, barn microclimate control, and environmental emission reporting \citep{cambra2010airborne,bjerg2002modeling,wheeler2003field}. Unlike mechanically ventilated rooms with confined exhaust ducts, airflow patterns in NV cattle and pig housings vary continuously with wind speed, wind incidence angle, adjustable sidewall curtains, porous animal-occupied zones (AOZs), and metabolic buoyancy plumes \citep{DoumbiaAOZModeling,DoumbiaAERModeling}. Under indirect CO$_2$-balance and tracer mass-balance protocols \citep{jacobson2006aerial,calvet2013measuring,hassouna2023}, estimating facility emissions requires multiplying ventilation flow rates $Q(t)$ by indoor-to-outdoor concentration excesses or pairing indoor/outdoor ratios $\Delta\mathrm{NH}_3/\Delta\mathrm{CO}_2$ and $\Delta\mathrm{CH}_4/\Delta\mathrm{CO}_2$ with animal CO$_2$ production. In strict physical mass balance, exact flux integration weights local concentrations by normal outflow velocities across open boundaries rather than uniform building volume. Nevertheless, representative indoor spatial-mean concentration $\bar{c}_{\mathrm{in}}(t)$ serves both as a primary ventilation diagnostic and as the shared numerator in multi-gas ratio estimation when outflow velocities cannot be resolved exhaustively \citep{janke2020calculation}.
+
+Practical multi-inlet pneumatic manifolds widely used in livestock research barns passively draw equal volumetric airflows through $k$ distributed inlets into a single gas analyser \citep{janke2020calculation}. This physical architecture imposes an unweighted arithmetic sample mean $\frac{1}{k}\sum_{j=1}^k c(q_j)$ over distinct stationary inlets, ruling out negative regression weights unless individually calibrated electronic sensors or multi-line analysers are installed. At the same time, single-regime sensor placement breaks down across operating conditions: inlets tuned for forced longitudinal flow ($0^\circ$ wind) misrepresent buoyant or cross-ventilated plumes at $90^\circ$ (\reftofig{fig:motivation}b--c). Floor-sourced \NHthree and metabolic \COtwo disperse differently along the vertical axis \citep{DoumbiaGasDispersion}, while animal traffic and feed-mixer or manure machinery mandate overhead mounting clearance ($Y \ge 3.0$\,m generally and $Y \ge 4.0$\,m over drive-through feed alleys) and structural attachment along roof truss bays.
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_motivation_and_covers.pdf}
+\caption{Physical setting and overlapping spatial covers on BeLuVa barn geometry. (a) Vertical cross-section ($Z\approx 0$, LW4) showing the gable ceiling $Y_{\mathrm{roof}}(x)$ separating interior barn air ($65.94$--$66.28\%$ of bounding-box cells across $LW\in\{2,3,4\}$) from excluded exterior air, alongside the $Y=3.15$\,m plane and $Y\ge 3.0$\,m overhead cutoff. (b)--(c) Excess \COtwo plume redistribution on $Y=3.15$\,m between forced $0^\circ$ and natural $90^\circ$ ventilation. (d)--(f) $D-1$ rectangular cover (\texttt{GBM-MS}, 54.8\% multi-pool overlap), $D-1$ Soft-Voronoi cover (\texttt{GBM-SV-MS}, 32.1\% overlap), and data-driven TDA Mapper cover (\texttt{GBM-Mapper-MS}, 27 consolidated / 87 raw edges) at $k=10$ (LW2).}
+\label{fig:motivation}
+\end{figure*}
+
+Existing spatial sensor-placement methods leave complementary gaps when applied to multi-regime NV barns:
+\begin{enumerate}
+\item \textbf{Geometric Space-Filling Grids:} Uniform lattices \citep{zhai2006application} and centroidal \emph{k}-means (\texttt{Centroidal-KM}) distribute probes geometrically without concentration data, overlooking stagnant corner pockets, wall jets, and vertical buoyancy gradients.
+\item \textbf{Model-Driven Modal Conditioning:} Proper orthogonal decomposition paired with column-pivoted QR (\texttt{POD-QR}; \citealp{manohar2018data}) or observability criteria \citep{otto2021sensor} targets full-field linear modal reconstruction. In sharp livestock plumes, however, QR pivots lock onto extreme floor sources or shear layers, severely biasing unweighted sample averages and yielding unstable negative regression weights when ridge regularisation is added.
+\item \textbf{Submodular, Adjoint, ML, and Metaheuristic Search:} Mutual-information submodular selection \citep{krause2008near}, CFD adjoint sensitivity \citep{zhao2018optimal}, Bayesian optimisation \citep{garnett2010bayesian}, ML/CFD surrogates \citep{quang2024data,chen2024ai}, structural redundancy optimisation \citep{ostachowicz2019optimization,yang2019redundancy,yang2024intervalpareto,hassani2023systematic}, reinforcement learning \citep{uyeh2021reinforcement}, and evolutionary metaheuristics (\texttt{SA}, \texttt{GA}, \texttt{PSO}; \citealp{ab2015comprehensive,dahaj2023comparison}) solve general objectives but can either overfit specific training plumes when unconstrained across millions of voxels or sacrifice joint spatial-mean optimality when aggregated across per-scenario optima via \emph{k}-means.
+\item \textbf{Spatial Stratification \& TDA Mapper Covers (\texttt{GBM}):} Topological Data Analysis (TDA) and Mapper \citep{singh2007topological,carlsson2009topology,munch2017user,carriere2018statistical,uray2024tda} organise high-dimensional spaces into overlapping covers whose nerve captures adjacency. Extending our earlier \texttt{GBM} software nomenclature (\texttt{GBM v2.0}), we replace per-scenario continuous heuristics with exact multi-scenario discrete Block Coordinate Descent (\texttt{BCD}) within explicitly overlapping spatial or concentration-lens covers, directly testing whether TDA quantile-lens covers help or hurt relative to pure horizontal-plan geometry.
+\end{enumerate}
+
+This paper makes five specific contributions strictly aligned with our empirical scope:
+\begin{enumerate}
+\item \textbf{Spatially Stratified Multi-Scenario Discrete Framework:} We pair overlapping horizontal-plan ($D-1$) Soft-Voronoi (\texttt{GBM-SV-MS}) and rectangular (\texttt{GBM-MS}) covers as well as data-driven TDA Mapper covers (\texttt{GBM-Mapper-MS}) with Hall-condition feasibility repair and multi-start discrete \texttt{BCD} directly across scenario ensembles, establishing finite descent in exact arithmetic, $\varepsilon$-1-opt termination guarantees, and scaling invariance above a safe numerical floor.
+\item \textbf{Reproducible Multi-Regime BeLuVa Benchmark:} Under consistent interior gable-roof masking across 242 usable BeLuVa CFD scenarios (forced, mixed, and natural convection; $LW\in\{2,3,4\}$; 2D and 3D; \COtwo and passive-tracer \NHthree), we benchmark 15 equal-weight methods and 3 linearly weighted comparators (\texttt{GBM-SV-NNLS}, fixed and nested-CV \texttt{POD-QR-Ridge}) across Stratified 80/20, Leave-Regime-Out, and Leave-Angle-Out splits using scenario-clustered block-bootstrap confidence intervals.
+\item \textbf{Equal-Budget Five-Axis Ablation:} Controlling optimisation starts and sweep budgets equally ($3$ starts, $T\le 25$ sweeps), we separate the effects of direct multi-scenario optimisation vs two-stage \emph{k}-means, spatial cover regularisation vs unconstrained overfitting, cover overlap ($0\%$--$75\%$ plus training-only nested inner CV), concentration-lens TDA Mapper (an informative negative comparative result) vs floor-plan geometry, and relative vs raw objectives.
+\item \textbf{External Wind-Tunnel \& Full-Scale Barn Validation:} Without sim-to-real deployment between datasets, we evaluate campaign transfer on wind-tunnel tracer gas \citep{yi2026pigbarn} across an identical 18-method roster, and full-scale multi-gas recovery plus CO$_2$-balance emission ratio estimation ($\Delta\mathrm{NH}_3/\Delta\mathrm{CO}_2$, $\Delta\mathrm{CH}_4/\Delta\mathrm{CO}_2$) on 5,606 hours of six-line dairy barn data \citep{janke2020dataset}.
+\item \textbf{Engineering Feasibility \& Deployment Guide:} We quantify layout stability under perturbed training CFD, performance across 6 physical zones including 4.0\,m feed-alley clearance and 5.7\,m roof-truss attachment bays, joint \COtwoNHthree single-manifold optimisation, passive vs simplex-weighted sensing trade-offs, and open-source GPU/CPU execution speed.
+\end{enumerate}
+
+\FloatBarrier
+
+\section{Problem Formulation and Datasets}
+\label{sec:problem}
+
+\subsection{Scale-Invariant Multi-Scenario Spatial-Mean Objective}
+Let $\mathcal{X} = \{x_1, \dots, x_N\} \subset \Omega_{\mathrm{feas}}$ denote the finite set of $N$ physically admissible candidate coordinates inside the indoor airspace $\Omega_{\mathrm{feas}}$, and let $c_s(x_i) > 0$ be the concentration at $x_i$ in training scenario $s \in \mathcal{S}_{\mathrm{tr}}$ with full-interior 3D volume mean $\mu_s$. For equal-flow pneumatic manifolds \citep{janke2020calculation}, a fixed stationary layout $\mathbf{q} = (q_1,\dots,q_k)\in\mathcal{X}^k$ of $k$ distinct coordinates ($q_j\neq q_{j'}$) estimates the interior mean via $\widehat{\mu}_s(\mathbf{q}) = \frac{1}{k}\sum_{j=1}^k c_s(q_j)$.
+
+In livestock CFD simulations, raw gas mass fractions differ by four orders of magnitude between excess \COtwo ($\sim 5\times 10^{-5}$) and tracer \NHthree ($\sim 4\times 10^{-9}$), and also vary strongly with air exchange rate within a single species. Dividing each scenario by $\max(\mu_s, \epsilon)$ with numerical floor $\epsilon = 10^{-30}$ gives the dimensionless matrix $M_{s,i} = c_s(x_i)/\max(\mu_s,\epsilon)$ and the Relative MAE problem:
+\begin{equation}
+\label{eq:ms_obj}
+\min_{\mathbf{q} \in \mathcal{A}_k(\mathcal{U})} \;\; \mathcal{L}_{\mathrm{rel}}(\mathbf{q}; \mathcal{S}_{\mathrm{tr}})
+:= \frac{1}{|\mathcal{S}_{\mathrm{tr}}|} \sum_{s \in \mathcal{S}_{\mathrm{tr}}} \left| \frac{1}{k} \sum_{j=1}^k M_{s, q_j} - 1 \right|,
+\end{equation}
+where $\mathcal{A}_k(\mathcal{U}) = \{ (q_1,\dots,q_k) \in U_1 \times \dots \times U_k : q_j \neq q_{j'} \text{ for } j\neq j' \}$ restricts each sensor $q_r$ to its assigned pool inside a cover $\mathcal{U}=\{U_1,\dots,U_k\}$ of $\mathcal{X}$. Normalising each row $s$ weights all training scenarios equally in relative percentage error rather than allowing low-ventilation, high-concentration scenarios to dominate an unweighted sum. On held-out test scenarios $\mathcal{S}_{\mathrm{te}}$, we evaluate Relative MAE ($100\times \mathcal{L}_{\mathrm{rel}}(\mathbf{q};\mathcal{S}_{\mathrm{te}})$), P95 scenario error, signed bias, and physical \COtwo errors ($\mathrm{ppm}$). Even when candidate coordinates are constrained to a 2D slice ($Y=3.15$\,m) or an overhead zone ($Y\ge 3.0$\,m), $\mu_s$ always remains the full 3D interior volume mean.
+
+\subsection{Primary Dataset: BeLuVa CFD Ensemble (242 Scenarios)}
+\label{sec:beluva}
+We benchmark all algorithms on the BeLuVa steady-state 3D RANS ($k$--$\omega$) dairy barn CFD ensemble \citep{CFDdata,DoumbiaAOZModeling,DoumbiaGasDispersion,DoumbiaAERModeling}, spanning three aspect ratios $LW\in\{2,3,4\}$ (lengths $68.4$, $102.6$, $136.8$\,m; single cross-section width $W=34.2$\,m, nominal ridge ceiling $11.5$\,m with top grid node at $Y=11.66$\,m) on Cartesian export grids of shape $(100,50,100\cdot LW)$ covering $X\in[-17.10,17.10]$\,m, $Y\in[0.39,11.66]$\,m, and $Z\in[-17.1\cdot LW,17.1\cdot LW]$\,m. The dataset crosses three convection regimes (\texttt{For}: 80 forced, \texttt{Mix}: 81 mixed, \texttt{Nat}: 81 natural), three sidewall openings (\texttt{Open}: 80, \texttt{OpenUp}: 81, \texttt{OpenDown}: 81), and three wind angles ($0^\circ$: 81, $45^\circ$: 81, $90^\circ$: 80), leaving 242 valid scenarios (81 LW2, 81 LW3, 80 LW4) after excluding one upstream 0-byte export (\texttt{Yplane\_\-LW4\_\-Open\_\-For\_\-32-0\_\-3-2\_\-90deg\_\-Y0-39.csv}). Further ANSYS Fluent parameters appear in \ref{appendix:cfd}. Because BeLuVa exports use a normalised \NHthree passive scalar whose nominal domain mean ($\sim 10^{-8}$ mass fraction) sits below real barn $\mathrm{ppm}$ emission magnitudes, we report BeLuVa \NHthree strictly in relative percentage terms rather than physical $\mathrm{ppb}$ quantities.
+
+Zero-velocity structural cell inspection (\reftofig{fig:motivation}a) shows that $33.7\%$--$34.1\%$ of bounding-box voxels sit outside the pitched gable roof or inside structural obstructions. Within each fixed opening geometry (\texttt{Open} and \texttt{OpenDown}), zero-velocity boundary flags are 100\% invariant across all scenarios, while cross-curtain differences (occurring mainly along outer sidewall curtain bands $|X|\ge 16.5$\,m) affect only $0.39\%$--$0.78\%$ of bounding voxels across all 242 cases. Fitting the structural gable profile $Y_{\mathrm{roof}}(x)$ yields clean interior sets of $N=659{,}402$ (LW2), $992{,}756$ (LW3), and $1{,}325{,}591$ (LW4) 3D voxels, and $19{,}762$, $29{,}715$, and $39{,}702$ points on the 2D monitoring plane ($Y=3.15$\,m). We further extract four practical mounting masks: general \texttt{overhead} ($Y\ge 3.0$\,m and $Y\le Y_{\mathrm{roof}}(x)-0.35$\,m; $403{,}591$--$810{,}660$ voxels), \texttt{overhead\_4m\_alley} requiring $Y\ge 4.0$\,m above the central drive-through feed alley ($|X|\le 3.5$\,m) and $Y\ge 3.0$\,m elsewhere ($387{,}633$--$778{,}699$ voxels), \texttt{overhead\_truss} restricting overhead points within $\pm 0.55$\,m of roof-truss bays spaced every $5.7$\,m ($73{,}262$--$146{,}509$ voxels), and flush \texttt{roof\_near} ($Y_{\mathrm{roof}}(x)-1.50 \le Y \le Y_{\mathrm{roof}}(x)-0.25$\,m; $106{,}430$--$213{,}901$ voxels).
+
+\subsection{External Empirical Datasets}
+\label{sec:exp_data}
+Two open-access empirical datasets (both collected at the Leibniz Institute ATB independently of the CFD training ensemble, though from the same partner institute and therefore framed as external to CFD training rather than third-party inter-institutional deployments) test transfer beyond RANS simulations:
+\begin{enumerate}
+\item \textbf{\citet{yi2026pigbarn} Wind-Tunnel Tracer Gas (Campaign Transfer):} Time-averaged ethane tracer concentration ($\mathrm{ppm}$) across six structural/ventilation campaigns (\texttt{Case1}--\texttt{Case6}) in a 1:50 boundary-layer wind-tunnel pig barn model, measured over three planes (\texttt{Plane2}, \texttt{Plane3}, \texttt{Plane4}) comprising 490 identical 3D points (200, 200, and 90 points; verified identical coordinate ordering and zero missing values across all 6 cases). Here the estimand is the arithmetic mean across all sampled coordinates on the evaluated planes.
+\item \textbf{\citet{janke2020dataset} Full-Scale Dairy Barn (Dummerstorf, 5,606 Hours):} Long-term hourly field measurements in Barn~1 of the Dummerstorf NV dairy facility (the same facility analysed for emission-line sampling by \citealp{janke2020calculation}), containing $5{,}606$ simultaneous complete-case hours of \COtwo, \NHthree, and \CHfour ($\mathrm{ppm}$) across six physical indoor multi-orifice sampling lines (\texttt{w-in}, \texttt{s-in}, \texttt{m-in}, \texttt{n-in}, \texttt{e-in}, \texttt{m-in-up}), four outdoor background lines (\texttt{w-out}, \texttt{s-out}, \texttt{n-out}, \texttt{e-out}), wind direction, wind speed, and temperature. Because physical sensor coordinates are omitted to avoid geometric assumptions, this study benchmarks coordinate-free $k$-of-6 subset selection against the six-line arithmetic mean on both total concentration ($5{,}606$\,h) and background-subtracted positive multi-gas excess ($\Delta\mathrm{CO}_2 > 20$\,ppm, $\Delta\mathrm{NH}_3 > 0.10$\,ppm, $\Delta\mathrm{CH}_4 > 0.50$\,ppm; $5{,}182$\,h), plus direct CO$_2$-balance emission ratios $\Delta\mathrm{NH}_3/\Delta\mathrm{CO}_2$ and $\Delta\mathrm{CH}_4/\Delta\mathrm{CO}_2$.
+\end{enumerate}
+
+\FloatBarrier
+
+\section{Methodology}
+\label{sec:method}
+
+\subsection{Spatial and Data-Driven Cover Constructions}
+A cover $\mathcal{U} = \{U_1, \dots, U_k\}$ groups $\mathcal{X} = \bigcup_{r=1}^k U_r$ into $k$ non-empty candidate pools $U_r \subset \mathcal{X}$. Critically, membership is evaluated independently per pool without first-match assignment so points inside positive overlap bands belong to multiple adjacent pools, enabling boundary negotiation during discrete updates. Conversely, setting overlap $p=0\%$ enforces strict deterministic tie-breaking so every $x_i$ belongs to exactly one pool ($0.0\%$ multi-pool membership). We evaluate three cover families:
+
+\begin{enumerate}
+\item \textbf{Horizontal-Plan Rectangular Cover (\texttt{GBM-MS}):} Projecting $\mathcal{X}$ onto the horizontal barn floor plan $\pi_{XZ}(x_i)=(X_i,Z_i)$---leaving height $Y$ free inside each vertical pillar in 3D---we choose integer factors $(k_x,k_z)$ with $k_xk_z=k$ matching aspect ratio $LW$. Along each axis spanning $[v_{\min},v_{\max}]$ with $m$ intervals of width $w=(v_{\max}-v_{\min})/m$, nominal overlap $p>0$ expands each interval symmetrically by $\delta = \frac{1}{2}(p/100)w$, assigning $x_i$ to every padded box containing $\pi_{XZ}(x_i)$ (\reftofig{fig:motivation}d). At $p=0$, each coordinate maps to a unique half-open index $0,\dots,m-1$. Note that prime budgets (e.g., $k=5$) factor as $1\times k$ strips along $Z$, and any optional 3D axial $k_x\times k_y\times k_z$ cover falls back to $XZ$ at $k=5$.
+\item \textbf{Horizontal-Plan Soft-Voronoi Cover (\texttt{GBM-SV-MS}):} To handle prime budgets ($k=5$) and asymmetric cross-sections without empty corner cells, we fit $k$ cluster centres $\{c_1,\dots,c_k\}$ via \emph{k}-means on $\pi_{XZ}(\mathcal{X})$. For $p=0$, every point maps strictly to its unique nearest centre (Voronoi partition); for $p>0$ (default $p=50\%$), $x_i \in U_r$ iff
+\begin{equation}
+\| \pi_{XZ}(x_i) - c_r \|_2 \le \left(1 + \frac{p}{100}\right) \min_{1 \le j \le k} \| \pi_{XZ}(x_i) - c_j \|_2,
+\end{equation}
+producing smooth overlapping territories (\reftofig{fig:motivation}e) used across both 2D and 3D domains.
+\item \textbf{Data-Driven TDA Mapper Cover (\texttt{GBM-Mapper-MS}):} Using strictly training scenarios $\mathcal{S}_{\mathrm{tr}}$, we compute two empirical quantile lenses in $[0,1]$---normalized mean level $\bar{r}_i = \frac{1}{|\mathcal{S}_{\mathrm{tr}}|}\sum_{s} M_{s,i}$ and cross-scenario SD $\sigma_i$---cover $[0,1]^2$ with $4\times 2$ overlapping intervals ($p=50\%$; $3\times 2$ for $k<8$), spatially cluster pullback fibers in normalised geometry, compute the exact nerve adjacency using overflow-safe \texttt{int32} block-matrix products, and consolidate/split nodes to $k$ non-empty pools (\reftofig{fig:motivation}f).
+\end{enumerate}
+
+\subsection{Discrete Block Coordinate Descent (\texttt{BCD}) with Hall Matching}
+Given any cover $\mathcal{U}$, we optimise \eqref{eq:ms_obj} directly across $\mathcal{S}_{\mathrm{tr}}$ using deterministic multi-start \texttt{BCD} (Algorithm~\ref{alg:bcd}). For each initial tuple (cover-constrained greedy, pool spatial centroids, pool $\bar{r}$-medians), we first validate distinctness and invoke Hopcroft--Karp maximum bipartite matching \citep{hopcroft1973n} via \texttt{scipy} if any coordinate collides, rejecting degenerate covers violating Hall's marriage condition \citep{hall1935representatives} before optimisation begins. When updating pool $r$ with $\mathbf{q}_{-r}$ fixed and $\mathbf{d}_{-r} = \sum_{j\neq r} M_{:,q_j} - k\mathbf{1}$, one vectorised scan selects:
+\begin{equation}
+q_r^{\mathrm{new}} = \arg\min_{i \in U_r \setminus \{q_j : j\neq r\}} \frac{1}{k|\mathcal{S}_{\mathrm{tr}}|} \left\| M_{:,i} + \mathbf{d}_{-r} \right\|_1,
+\end{equation}
+accepting moves that improve the loss beyond $\mathrm{tol}(L) = 10^{-7}\max(L, 10^{-12})$ in \texttt{float32} scans and re-evaluating final candidate tuples in double precision (\texttt{float64}). Contiguous $M^\top \in \R^{N\times |\mathcal{S}_{\mathrm{tr}}|}$ storage streams identically across CPU and CUDA ($N\ge 10{,}000$; NVIDIA RTX 3090). \ref{appendix:proofs} gives formal proofs of cover existence and sampled-point overlap (Theorem~\ref{thm:cover}), monotonic finite descent and verified $\varepsilon$-1-opt termination whenever $T$ is not exhausted (Theorem~\ref{thm:bcd}), and scaling invariance above the $10^{-30}$ numerical floor (Proposition~\ref{prop:scale}).
+
+\begin{algorithm}[htbp]
+\small
+\caption{Multi-Start Cover-Constrained Discrete BCD with Hall Matching Repair}
+\label{alg:bcd}
+\begin{algorithmic}[1]
+\Require Normalised matrix $M \in \R^{|\mathcal{S}_{\mathrm{tr}}|\times N}$, cover $\mathcal{U}=\{U_1,\dots,U_k\}$, max sweeps $T=25$
+\State Construct 3 deterministic starts $\{\mathbf{q}^{(0)}, \mathbf{q}^{(1)}, \mathbf{q}^{(2)}\} \subset \mathcal{A}_k(\mathcal{U})$ (cover-greedy, spatial centroids, $\bar{r}$-medians), repairing any collision via maximum bipartite matching (fail if Hall's condition fails)
+\State Set $\mathbf{q}^\star \gets \mathrm{None}$, $L^\star \gets +\infty$
+\For{each feasible $\mathbf{q} \in \{\mathbf{q}^{(0)}, \mathbf{q}^{(1)}, \mathbf{q}^{(2)}\}$}
+  \State $\mathbf{u} \gets \sum_{j=1}^k M_{:, q_j}$, \quad $L \gets \frac{1}{|\mathcal{S}_{\mathrm{tr}}|}\|\mathbf{u}/k - \mathbf{1}\|_1$
+  \For{$\mathrm{sweep} = 1, \dots, T$}
+    \State $\mathrm{changed} \gets \mathrm{false}$
+    \For{$r = 1, \dots, k$}
+      \State $\mathbf{u}_{-r} \gets \mathbf{u} - M_{:, q_r}$, \quad $\mathbf{d}_{-r} \gets \mathbf{u}_{-r} - k\mathbf{1}$
+      \State $i^\star \gets \arg\min_{i \in U_r \setminus \{q_j : j\neq r\}} \frac{1}{k|\mathcal{S}_{\mathrm{tr}}|} \|M_{:, i} + \mathbf{d}_{-r}\|_1$
+      \State $L_{\mathrm{cand}} \gets \frac{1}{k|\mathcal{S}_{\mathrm{tr}}|} \|M_{:, i^\star} + \mathbf{d}_{-r}\|_1$
+      \If{$i^\star \ge 0$ and $i^\star \neq q_r$ and $L_{\mathrm{cand}} < L - 10^{-7}\max(L, 10^{-12})$}
+        \State $q_r \gets i^\star$, \quad $\mathbf{u} \gets \mathbf{u}_{-r} + M_{:, i^\star}$, \quad $L \gets L_{\mathrm{cand}}$, \quad $\mathrm{changed} \gets \mathrm{true}$
+      \EndIf
+    \EndFor
+    \If{$\neg\,\mathrm{changed}$} \textbf{break} \EndIf
+  \EndFor
+  \State Recompute $L_{64} \gets \frac{1}{|\mathcal{S}_{\mathrm{tr}}|}\|\frac{1}{k}\sum_{j=1}^k M_{:,q_j} - \mathbf{1}\|_1$ in \texttt{float64}; update $(\mathbf{q}^\star, L^\star)$ if $L_{64} < L^\star$
+\EndFor
+\State \Return $\mathbf{q}^\star$ and $\mathrm{hit\_cap}$ flag
+\end{algorithmic}
+\end{algorithm}
+
+\FloatBarrier
+
+\section{Experimental Design}
+\label{sec:design}
+
+\subsection{Method Inventory (15 Equal-Weight + 3 Weighted Comparators)}
+All 15 equal-weight methods operate on the identical normalised training matrix $M$, interior mask $\mathcal{X}$, and paired CV folds (\ref{appendix:hyperparams}, \reftotab{tab:hyperparameters}):
+\begin{itemize}
+\item \textbf{Cover-Constrained Direct Discrete BCD:} \texttt{GBM-SV-MS} (50\% Soft-Voronoi + BCD), \texttt{GBM-MS} (50\% Rectangular + BCD), and \texttt{GBM-Mapper-MS} (50\% TDA quantile-lens Mapper + BCD).
+\item \textbf{Unconstrained Direct Multi-Scenario Optimisers:} \texttt{BCD-\allowbreak Unconstrained-\allowbreak MS} (evaluated under the \emph{same} 3-start, $T\le 25$ budget over $U_r=\mathcal{X}$), \texttt{Greedy-MS} (sequential min-MAE addition), \texttt{SA-MS} (simulated annealing, $2{,}000$ proposals plus init, $T_0=0.1 \to 10^{-4}$), \texttt{GA-MS} (genetic algorithm, pop $40\times 50$ generations), and \texttt{PSO-MS} (40 particles $\times 50$ epochs in $[0,1]^d$ with per-epoch unique KD-tree coordinate snapping so particles never gain artificial duplicate-sensor advantages).
+\item \textbf{Modal \& Learned-Weight Comparators:} Unweighted \texttt{POD-QR} \citep{manohar2018data} with $N\times N$ tall-matrix covariance handling and farthest-point fallback; fixed-ridge \texttt{POD-QR-Ridge} ($\lambda=10^{-2}$ on summed $M_{\mathrm{tr}}$ loss); nested 5-fold inner-CV \texttt{POD-QR-Ridge-CV} choosing mean-scaled $\lambda \in \{10^{-4},\dots,10^2\}$ strictly within training folds; and \texttt{GBM-SV-NNLS} combining \texttt{GBM-SV-MS} locations with training-fitted simplex non-negative least-squares weights ($w_j \ge 0, \sum w_j=1$, directly deployable on variable-gain electronic sensors).
+\item \textbf{Geometric Baselines:} \texttt{Uniform} (aspect-aware lattice snapped uniquely to $\mathcal{X}$), \texttt{Centroidal-KM} (\emph{k}-means centroids in $(X,Y,Z)$ snapped uniquely), and \texttt{Random} (20 distinct $k$-subsets averaged per split).
+\item \textbf{Two-Stage K-Means Aggregation:} \texttt{GBM-2Stage}, \texttt{Greedy-2Stage}, and \texttt{KMC-2Stage}, fitting each scenario independently via 1D coordinate cover search or zero-pad Soft-Voronoi search before aggregating coordinates across $\mathcal{S}_{\mathrm{tr}}$ via \emph{k}-means.
+\end{itemize}
+
+\subsection{Cross-Validation Splits, Ablation, Stress-Tests, and Statistical Inference}
+On BeLuVa ($k\in\{5,10,20\}$, $LW\in\{2,3,4\}$, 2D and 3D, \COtwo and \NHthree; 36 domain$\times LW\times k$ cells), all methods share exact splits: (i) \textbf{Stratified 80/20}: 20 splits stratified across convection regime and wind angle ($|\mathcal{S}_{\mathrm{tr}}|=64$--$65$, $|\mathcal{S}_{\mathrm{te}}|=16$--$17$); (ii) \textbf{Leave-Regime-Out (3-fold)}: holding out an entire convection regime; and (iii) \textbf{Leave-Angle-Out (3-fold)}: holding out an entire wind incidence ($0^\circ$, $45^\circ$, or $90^\circ$). All data-driven covers, inner-CV ridge penalties, NNLS weights, and two-stage solutions are fitted strictly on $\mathcal{S}_{\mathrm{tr}}$.
+
+Because the 36 domain$\times LW\times k$ cells share physical CFD scenarios across budgets $k$, dimensions (2D/3D), and gases, we treat the 36-cell Friedman $\chi^2$, Nemenyi critical difference ($\mathrm{CD}=3.57$ for $K=15$, $N=36$, $\alpha=0.05$; \citealp{demsar2006statistical}), and Holm-adjusted two-sided Wilcoxon signed-rank tests \citep{holm1979simple} strictly as descriptive cell-level rank summaries. For paired uncertainty inference accounting for scenario dependence across cells, we compute \textbf{scenario-clustered block-bootstrap 95\% confidence intervals} ($B=1{,}000$ draws resampling physical scenario indices independently per $LW$ with replacement while preserving method, $k$, dimension, and gas pairing). Five ablation axes ($10$ stratified splits + 3-fold OOD), engineering stress-tests ($10$ stratified splits), \citet{yi2026pigbarn} Leave-One-Case-Out (LOCO, 6-fold) and Leave-Two-Cases-Out (L2CO, 15-fold, 5 seeds each on stochastic methods), and \citet{janke2020dataset} Leave-Wind-Sector-Out (4-fold, $90^\circ$ quadrants, $n\in\{237, 2032, 1542, 1795\}$ complete / $\{223, 1905, 1474, 1580\}$ excess hours) and 5-fold chronological splits follow identical held-out protocols.
+
+\FloatBarrier
+
+\section{Results}
+\label{sec:results}
+
+\subsection{BeLuVa Multi-Scenario Generalisation and Statistical Comparison}
+\reftotab{tab:main_ranks}, \reftofig{fig:heatmaps}, and \reftofig{fig:cd} summarise held-out Relative MAE (\%) and scenario-clustered bootstrap comparisons across all 36 cells (full per-cell means appear in \ref{appendix:detailed_tables}, \reftotab{tab:detailed_beluva}). On Stratified 80/20 (20 splits), \texttt{GBM-SV-MS} achieves the top overall descriptive average rank (\textbf{2.97}, mean Rel MAE \textbf{8.33 $\pm$ 1.75\%}, bootstrap 95\% CI $[8.12, 8.72]\%$; \COtwo physical MAE $3.39$\,ppm; P95 $19.88\%$; bias $+0.38\%$), closely followed by \texttt{GBM-MS} (3.11, $8.34 \pm 1.80\%$, paired difference $+0.01\ [-0.29,+0.18]$\,pp), equal-budget \texttt{BCD-Unconstrained-MS} (4.00, $8.49 \pm 1.88\%$, $+0.16\ [-0.09,+0.42]$\,pp), and \texttt{GBM-Mapper-MS} (3.81, $8.51 \pm 1.81\%$, $+0.19\ [-0.13,+0.39]$\,pp). In-distribution, \texttt{GBM-SV-MS} leads 3D \COtwo ($6.43\%$) and 2D \COtwo ($7.97\%$) while \texttt{GBM-MS} leads 3D \NHthree ($9.14\%$) and 2D \NHthree ($9.49\%$).
+
+Crucially, equalising optimisation budgets ($3$ starts, $T\le 25$) clarifies what spatial covers contribute. On Stratified 80/20, scenario-clustered bootstrap 95\% CIs show that all four discrete BCD variants perform statistically comparably within in-distribution interpolation ($p_{\mathrm{Holm}} = 0.44$--$0.64$), and Nemenyi's conservative critical difference ($\mathrm{CD}=3.57$) links ranks $2.97$ (\texttt{GBM-SV-MS}) down to $6.33$ (\texttt{PSO-MS}). Nevertheless, \texttt{GBM-SV-MS} achieves strictly positive paired bootstrap CIs and descriptive $p_{\mathrm{Holm}} \le 3.72 \times 10^{-3}$ against every non-BCD equal-weight baseline: \texttt{SA-MS} ($+0.42\ [+0.16,+0.69]$\,pp, $p_{\mathrm{Holm}}=3.72\times 10^{-3}$), \texttt{GA-MS} ($+0.56\ [+0.26,+0.80]$\,pp), \texttt{PSO-MS} ($+0.68\ [+0.39,+0.89]$\,pp), \texttt{Greedy-MS} ($+0.72\ [+0.29,+1.02]$\,pp), all three two-stage \emph{k}-means variants ($13.38$--$13.87\%$, $+5.05$ to $+5.54$\,pp), \texttt{Centroidal-KM} ($16.33\%$), \texttt{Uniform} ($17.65\%$), \texttt{Random} ($17.75\%$), and \texttt{POD-QR} ($146.43\%$, spanning $22.01\%$--$402.31\%$ across conditions and $16.05\%$--$789.46\%$ across individual cells, $+143.60\%$ bias).
+
+The generalisation advantage of spatial stratification emerges clearly under domain shift:
+\begin{itemize}
+\item \textbf{Unseen Convection Regimes (\texttt{Leave-Regime-Out}):} \texttt{GBM-SV-MS} ranks first overall (\textbf{4.08}, \textbf{10.46\%}), widening its lead over \texttt{GBM-MS} ($4.97$, $10.94\%$) and unconstrained \texttt{BCD-Unconstrained-MS} ($5.28$, $11.02\%$, which achieves the lowest 80/20 training MAE at $3.32\%$ but generalises worse OOD than \texttt{SA-MS} at $4.69$, $10.59\%$ and \texttt{GBM-Mapper-MS} at $4.81$, $10.78\%$).
+\item \textbf{Unseen Wind Incidence (\texttt{Leave-Angle-Out}):} \texttt{SA-MS} leads overall (\textbf{4.42}, \textbf{11.57\%}) ahead of \texttt{GBM-SV-MS} (5.42, $11.97\%$) and \texttt{GBM-MS} (5.61, $12.36\%$), whereas \texttt{BCD-Unconstrained-MS} drops sharply to rank 6.69 ($13.15\%$). Inside full 3D \COtwo, \texttt{GBM-SV-MS} retains the best Leave-Angle-Out performance (\textbf{2.89} rank, \textbf{8.53\%} vs $9.83\%$ \texttt{GBM-MS}, $10.21\%$ \texttt{SA-MS}, and $10.36\%$ unconstrained), whereas wind rotation across the thin 2D $Y=3.15$\,m slice shifts lateral jets across deterministic region edges.
+\item \textbf{Weighted Modal vs Simplex Comparators:} Even with learned linear weights, both fixed \texttt{POD-QR-Ridge} ($30.30 \pm 5.52\%$ 80/20, $+21.97\ [+20.22,+23.59]$\,pp, avg $2.49$ negative weights up to $7.30$ of 20) and nested inner-CV \texttt{POD-QR-Ridge-CV} ($32.47 \pm 6.02\%$, $+24.14$\,pp, $1.63$ negative weights) lose $36/36$ cells to \texttt{GBM-SV-MS} because unconstrained QR pivots sit on poorly representative extremes. By contrast, pairing \texttt{GBM-SV-MS} layouts with training-fitted non-negative simplex weights (\texttt{GBM-SV-NNLS}, $0.00$ negative weights) yields a modest, statistically consistent gain on 80/20 ($8.15 \pm 1.70\%$, $-0.18\ [-0.22,-0.10]$\,pp, $30/36$ cell wins) while matching equal-weight \texttt{GBM-SV-MS} under OOD shifts ($10.56\%$ vs $10.46\%$ LRO; $12.02\%$ vs $11.97\%$ LAO).
+\end{itemize}
+
+\input{tables/table_main_ranks.tex}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_beluva_heatmaps.pdf}
+\caption{Held-out Stratified 80/20 Relative MAE (\%) across all 36 condition$\times LW\times k$ cells for the 14 well-scaled equal-weight methods (\texttt{POD-QR} omitted from colour scale: $22.0\%$--$402.3\%$ condition range). Gold borders mark the global best equal-weight method per column, matching Table~\ref{tab:detailed_beluva} across all 36 cells.}
+\label{fig:heatmaps}
+\end{figure*}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_ranks_and_generalization.pdf}
+\caption{Top: Descriptive Nemenyi critical-difference diagrams ($\mathrm{CD}=3.57, \alpha=0.05$) over the 36 BeLuVa cells (bars link indistinguishable rank groups). Bottom: Condition-level mean held-out Relative MAE (\%) with 95\% scenario-clustered block-bootstrap confidence intervals across the 242 physical CFD scenarios.}
+\label{fig:cd}
+\end{figure*}
+
+\FloatBarrier
+
+\subsection{Equal-Budget Five-Axis Ablation Study}
+\reftotab{tab:ablation} and \reftofig{fig:ablation} summarise the equal-budget ablation across 10 stratified splits and OOD protocols ($0.0\%$ sweep-cap hits across all 18 variants, confirming 100\% finite $\varepsilon$-1-opt termination):
+\begin{enumerate}
+\item \textbf{Spatial Stratification Alone vs Discrete BCD:} Static placement at cover centroids or medians gives $15.91\pm 1.90\%$ and $14.42\pm 3.06\%$ held-out MAE (80/20), whereas running discrete BCD inside those same pools halves error to $8.06$--$8.29\%$.
+\item \textbf{Direct Multi-Scenario BCD vs Legacy Two-Stage K-Means:} Optimising jointly across $\mathcal{S}_{\mathrm{tr}}$ improves held-out MAE over matched two-stage \emph{k}-means on rectangular covers (\texttt{Rect-ov50}: $8.29\pm 1.76\%$ vs $13.24\pm 2.39\%$ on 80/20; $10.94\%$ vs $13.94\%$ Leave-Regime-Out; $12.36\%$ vs $13.83\%$ Leave-Angle-Out).
+\item \textbf{Cover Overlap \& Basin Regularisation vs Unconstrained Search:} Equal-budget \texttt{Unconstrained-BCD} ($3$ starts, $T\le 25$) reaches the lowest training loss across full-domain runs ($3.31\%$), yet exhibits the largest train--test gap ($+5.13$\,pp) and worst OOD accuracy among BCD variants ($8.44\%$ 80/20, $11.02\%$ Leave-Regime, $13.15\%$ Leave-Angle). Continuing unconstrained BCD directly from converged \texttt{SV-ov50} tuples (\texttt{SV50-then-Uncon}) leaves held-out performance virtually unchanged ($8.24\%$ / $10.47\%$ / $11.98\%$), indicating that horizontal covers guide BCD into generalising spatial basins rather than hampering local convergence. Selecting Soft-Voronoi overlap strictly via training-only 3-fold inner CV (\texttt{SV-InnerCV}: $0\%, 25\%, 50\%, 75\%$ chosen $126, 96, 75, 63$ times on 80/20) achieves $8.08\%$ (80/20), $10.44\%$ (Leave-Regime), and \textbf{11.45\%} (Leave-Angle-Out) without any test-protocol snooping, while strict disjoint partitions (\texttt{SV-ov0}, $0.0\%$ multi-pool overlap) already excel at $8.06\%$ / $10.37\%$ / $12.06\%$.
+\item \textbf{Horizontal Geometry vs Concentration-Lens TDA Mapper (Negative Comparative Result):} Geometry-conforming Soft-Voronoi ($8.06$--$8.24\%$ 80/20, $10.37$--$10.46\%$ Leave-Regime, $11.45$--$12.06\%$ Leave-Angle) consistently outperforms data-driven TDA quantile-lens Mapper (\texttt{DataMapper-ov50}: $8.39\pm 1.76\%$, $10.78\%$, $12.73\%$) and single-axis \texttt{1Axis-Z} ($8.33\%$, $10.74\%$, $12.60\%$). Because airflow-regime changes alter concentration quantile maps faster than fixed building footprint geometry, TDA clustering offers no advantage over horizontal spatial stratification. Adding vertical partitioning (\texttt{3Axis-XYZ} in 3D, $k\in\{10,20\}$, fallback to $XZ$ at $k=5$) lowers 3D training MAE ($2.92\%$) to match 3D test MAE ($7.97\%$) slightly below 3D \texttt{Rect-ov50} ($8.26\%$).
+\item \textbf{Scale-Invariant Relative vs Raw Absolute Objective:} Normalised training (\texttt{Rect-ov50}: $8.29\pm 1.76\%$) consistently improves over raw unnormalised MAE optimisation ($8.86\pm 1.91\%$; $7.24\%$ vs $6.46\%$ 3D \COtwo) by preventing stagnant low-ventilation extremes from dominating scenario weights.
+\end{enumerate}
+
+\input{tables/table_ablation.tex}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig4_ablation_5axis.pdf}
+\caption{Equal-budget five-axis ablation study (10 stratified splits + 3-fold OOD CV): (a) cover-only vs two-stage vs direct BCD, (b) overlap sweep ($0\%$--$75\%$, nested inner-CV \texttt{SV-InnerCV}, and equal-budget unconstrained BCD), (c) train vs test gap and unconstrained continuation from \texttt{SV-50\%} (\texttt{SV50$\to$Unc}), and (d) normalised relative vs raw absolute objectives.}
+\label{fig:ablation}
+\end{figure*}
+
+\FloatBarrier
+
+\subsection{Held-Out Example Placements}
+\reftofig{fig:examples} illustrates $k=10$ layouts trained strictly excluding \texttt{Yplane\_\-LW4\_\-OpenDown\_\-Mix\_\-10-0\_\-0-85\_\-90deg} (full 3D \COtwo mean $\mu=87.3$\,ppm). Fixed \texttt{Uniform} grids oversample central cross-flow regions and incur $21.8\%$ ($19.0$\,ppm) in 2D \COtwo and $19.9\%$ ($17.4$\,ppm) in 3D \COtwo. Cover-constrained \texttt{GBM-SV-MS} spans lateral windward and leeward zones across $Y\in[1.6,7.9]$\,m to reach \textbf{1.9\% ($1.6$\,ppm)} in 3D \COtwo and $4.4\%$ relative error on 3D passive-tracer \NHthree, while \texttt{GBM-MS} attains $1.4\%$ (2D) and $2.3\%$ (3D) relative error on \NHthree strictly inside the gable airspace.
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig5_example_placements.pdf}
+\caption{Held-out $k=10$ layouts evaluated on unseen LW4 OpenDown Mixed Convection $90^\circ$ across 2D ($Y=3.15$\,m) and 3D (\COtwo reported in \% and ppm; \NHthree passive tracer in relative \%; colour indicates height $Y$).}
+\label{fig:examples}
+\end{figure*}
+
+\FloatBarrier
+
+\subsection{Engineering Stress-Tests: Perturbations, Location Stability, Mounting Zones, and Joint Gas Ratios}
+\reftotab{tab:stress_mounting}, \reftotab{tab:mounting_crossgas}, and \reftofig{fig:stress} evaluate operational robustness across $LW\in\{2,3,4\}$ (10 stratified splits):
+\begin{itemize}
+\item \textbf{Perturbations Across All 18 Comparators:} Evaluating every competitor on 3D $k=10$ (\reftotab{tab:stress_mounting}a) shows clear physical trade-offs without overclaiming single-winner dominance across every column. On \COtwo, \texttt{GBM-SV-MS} leads Clean ($6.01\%$) and 20\% multiplicative noise ($8.27\%$), while equal-budget discrete optimisers share close margins under 30\% smooth 3D plume bias ($10.33\%$ \texttt{BCD-Unconstrained-MS}, $10.37\%$ \texttt{GBM-SV-MS}, $10.51\%$ \texttt{GBM-MS}), 1.0\,m unique-snapped jitter ($8.23\%$ \texttt{PSO-MS}, $8.78\%$ \texttt{GBM-MS}, $8.84\%$ \texttt{GBM-SV-MS}), and 2-sensor dropout ($8.74\%$ \texttt{Greedy-MS}, $8.84\%$ \texttt{BCD-Unconstrained-MS}, $9.08\%$ \texttt{GBM-SV-MS}). On \NHthree, \texttt{GBM-MS} achieves the lowest Clean ($8.47\%$), Noise20 ($10.40\%$), Bias30 ($12.03\%$), and Overhead ($8.76\%$) errors, and trails only \texttt{PSO-MS}/\texttt{Greedy-MS} slightly on jitter/dropout ($12.03\%$/$11.19\%$ vs $12.45\%$/$11.53\%$). Notably, \texttt{GBM-SV-NNLS} matches \texttt{GBM-SV-MS} cleanly except under 2-sensor dropout without live weight updates ($19.51\%$ \COtwo / $20.73\%$ \NHthree; recovered to $8.99\%/12.14\%$ upon renormalisation), whereas ridge-weighted \texttt{POD-QR} remains severely degraded ($35.92\%$--$49.38\%$ even with renormalisation).
+\item \textbf{Perturbed-Training Location Stability:} Refitting sensors under 20\% smooth spatial CFD bias and $\pm 25\%$ asymmetric left/right + floor/ceiling misspecification (\reftotab{tab:stress_mounting}b) demonstrates that \texttt{GBM-SV-MS} exhibits smaller layout drift (Hungarian displacement $\Delta q = 8.49 / 8.43$\,m \COtwo; $9.21 / 9.90$\,m \NHthree) than \texttt{BCD-Unconstrained-MS} ($11.41 / 12.04$\,m \COtwo) or \texttt{SA-MS} ($11.70 / 11.78$\,m \COtwo) and limits clean test-MAE degradation under asymmetric misspecification ($6.01 \to 8.46\%$ \COtwo vs $12.50\%$ unconstrained). Meanwhile \texttt{SA-MS} preserves flatter MAE under smooth 20\% training bias ($6.86 \to 8.87\%$ \COtwo) due to stochastic smoothing across broader candidate neighbourhoods.
+\item \textbf{Functional Mounting Zones (Overhead, 4.0\,m Feed Alley, 5.7\,m Truss Bays):} Without height constraints, $75.0\%$ (\COtwo) and $64.4\%$ (\NHthree) of \texttt{GBM-SV-MS} sensors already sit at $Y\ge 3.0$\,m. Restricting all sensors strictly to overhead ($Y\ge 3.0$\,m), elevating central feed-alley clearance to $\ge 4.0$\,m, or snapping sensors onto 5.7\,m roof truss bays (\reftotab{tab:mounting_crossgas}a, \reftofig{fig:stress}c) preserves full-volume performance closely: \texttt{GBM-SV-MS} reaches \textbf{7.06\%} (\COtwo) and \textbf{8.76\%} (\NHthree) along 5.7\,m trusses and \textbf{7.26\% / 9.16\%} with 4.0\,m alley clearance vs $7.80\% / 9.45\%$ on the fixed 2D plane. By contrast, mounting inlets flush along roof purlins (\texttt{roof\_near}) loses $4.5$--$6.4$\,pp ($12.63$--$13.77\%$), demonstrating the value of dropping short sampling lines below trusses into the $3.4$--$4.4$\,m median elevation band.
+\item \textbf{Cross-Gas Transfer, Joint Manifolds \& CO$_2$-Balance Ratios:} Applying a \COtwo-only layout to \NHthree inflates error from $9.15\%$--$9.44\%$ to $15.01\%$--$15.19\%$ (3D) and $13.78\%$--$14.32\%$ (2D), while transferring \NHthree to \COtwo reaches $11.96\%$--$21.22\%$ (\reftotab{tab:mounting_crossgas}b, \reftofig{fig:stress}d). Joint optimisation over concatenated $[\,M_{\mathrm{CO}_2};\, M_{\mathrm{NH}_3}\,]$ achieves $6.54\%$ ($3.11$\,ppm \COtwo) and $9.13\%$ (\NHthree) in 3D ($7.22\% / 9.42\%$ in 3D overhead) and cuts CO$_2$-balance ratio $\Delta\mathrm{NH}_3/\Delta\mathrm{CO}_2$ MAE from $15.75$--$16.07\%$ (CO$_2$-only) down to \textbf{10.37\%} (\texttt{GBM-MS}) / \textbf{10.57\%} (\texttt{GBM-SV-MS}) in full 3D and \textbf{10.96\% / 11.28\%} in 3D overhead.
+\end{itemize}
+
+\input{tables/table_stress_mounting_crossgas.tex}
+\input{tables/table_cross_gas.tex}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig6_stress_mounting_crossgas.pdf}
+\caption{Engineering stress-tests across $LW\in\{2,3,4\}$ (10 splits): (a) 30\% smooth 3D CFD plume bias, (b) unique-snapped jitter, dropout, and Q2.1 perturbed-training refit MAE, (c) all 6 mounting zones with LW4 \COtwo $k=10$ 4\,m feed-alley and 5.7\,m truss-bay placement inset, and (d) single-gas cross-transfer vs joint \COtwoNHthree and $\Delta\mathrm{NH}_3/\Delta\mathrm{CO}_2$ ratio MAE.}
+\label{fig:stress}
+\end{figure*}
+
+\FloatBarrier
+
+\subsection{External Empirical Validation and Computational Scaling}
+\reftotab{tab:experimental} and \reftofig{fig:experimental} summarise performance on both external empirical datasets and RTX 3090 GPU scaling:
+\begin{itemize}
+\item \textbf{\citet{yi2026pigbarn} Wind-Tunnel Tracer Gas (Identical 18-Method Roster):} Across all 9 domain$\times k$ tasks (3D all planes, Plane 2, Plane 3; $k\in\{5,10,20\}$) with fold SDs comparable to task means due to strong geometric shifts between campaigns, metaheuristics \texttt{PSO-MS} ($6.24\pm 3.49\%$, avg rank $3.22$) and \texttt{GA-MS} ($6.67\pm 4.51\%$, rank $4.33$) slightly lead 6-fold LOCO ahead of \texttt{GBM-SV-MS} ($6.74\pm 6.34\%$, rank $4.00$; leading 3D $k=20$ at $2.68\%$ and Plane 2 $k=20$ at $3.75\%$) and \texttt{GBM-MS} ($7.15\pm 7.12\%$, best 3D domain LOCO mean at $4.44\%$). Under harder 15-fold L2CO (4 training campaigns), \textbf{\texttt{GBM-SV-MS} ranks first overall} ($6.67\pm 4.82\%$, rank $3.11$) ahead of \texttt{PSO-MS} ($7.10\%$, $3.56$) and \texttt{GA-MS} ($7.49\%$, $3.78$). Across both protocols, cover-constrained BCD avoids the overfitting of \texttt{BCD-Unconstrained-MS} ($9.51$--$9.71\%$), outstrips \texttt{POD-QR-Ridge} ($11.93$--$12.81\%$) and \texttt{Greedy-MS} ($13.77$--$16.02\%$), and slashes errors vs two-stage \emph{k}-means ($27.89$--$29.42\%$) and \texttt{Uniform} ($95.77\%$). Whereas 490-point wind-tunnel grids allow 2,000-evaluation \texttt{PSO-MS}/\texttt{GA-MS} search to explore nearly exhaustively, million-voxel 3D CFD grids reverse the scalability balance in favour of cover-BCD.
+\item \textbf{\citet{janke2020dataset} Full-Scale Dummerstorf Dairy Barn (5,606 h Total / 5,182 h Positive Excess):} On coordinate-free 6-line subset selection under unseen wind quadrants (\texttt{Leave-Wind-Sector 4-fold}, $k=3$), \texttt{Direct-BCD-MS} identically matches brute-force \texttt{Exact-MS} across all $\binom{6}{3}=20$ combinations: $3.46\pm 0.46\%$ ($22.10$\,ppm \COtwo), $11.56\pm 1.92\%$ ($0.20$\,ppm \NHthree), and $9.41\pm 0.50\%$ ($1.52$\,ppm \CHfour) on total concentration ($3.29\%/11.05\%/9.28\%$ hour-weighted). Subtracting outdoor background exposes true excess dispersion ($20.72\%$ \COtwo, $17.66\%$ \NHthree, $18.54\%$ \CHfour; $18.33\%$ hour-weighted mean), beating random subset selection (\texttt{All-Subsets-Mean}: $26.76\%/28.42\%/27.80\%$), \texttt{Greedy-MS} ($23.99$--$33.71\%$), \texttt{POD-QR} ($29.38$--$30.61\%$), and \texttt{POD-QR-Ridge-CV} ($30.38$--$33.54\%$), with consistent 5-fold chronological errors ($20.20\%/16.87\%/18.06\%$). Variable-weight \texttt{NNLS-Weighted} reduces excess \COtwo MAE to $17.54\%$ at $k=3$. Across CO$_2$-balance emission ratios (\reftofig{fig:experimental}c), \texttt{Direct-BCD-Joint-MS} cuts $\Delta\mathrm{NH}_3/\Delta\mathrm{CO}_2$ / $\Delta\mathrm{CH}_4/\Delta\mathrm{CO}_2$ MAE from $48.26\% / 23.52\%$ ($k=2$) to $23.92\% / 11.24\%$ ($k=3$, beating \texttt{Exact-Joint-MS} overfitting at $30.11\% / 13.51\%$; \texttt{Greedy-Joint-MS} achieves $20.11\% / 8.31\%$) and converges with exact search at $k=4$ (\textbf{14.51\%} $\Delta\mathrm{NH}_3/\Delta\mathrm{CO}_2$, \textbf{6.82\%} $\Delta\mathrm{CH}_4/\Delta\mathrm{CO}_2$; single-gas excess $13.43\%/13.83\%/12.63\%$).
+\item \textbf{GPU Runtime Scaling:} On full $1.33\times 10^6$-voxel LW4 3D grids using an RTX 3090 (\reftofig{fig:experimental}d), \texttt{GBM-SV-MS} fits in \textbf{0.125\,s} warm ($0.723$\,s cold incl.\ cover setup) vs $0.428$\,s ($0.562$\,s cold) for \texttt{GBM-MS}, $2.222$\,s ($2.476$\,s cold) for \texttt{GBM-Mapper-MS}, and $0.735$\,s ($1.583$\,s cold) for \texttt{BCD-Unconstrained-MS} (spatial stratification speeds up BCD nearly $6\times$ warm), while \texttt{SA-MS} takes $0.016$\,s ($0.292$\,s cold) and \texttt{GBM-2Stage} requires $3.146$\,s cold.
+\end{itemize}
+
+\input{tables/table_experimental.tex}
+
+\begin{figure*}[htbp]
+\centering
+\includegraphics[width=\textwidth]{figures/fig7_experimental_and_runtime.pdf}
+\caption{External empirical validation and GPU runtime scaling: (a) \citet{yi2026pigbarn} wind-tunnel tracer gas across the identical 18-method roster, (b) \citet{janke2020dataset} Dummerstorf 6-line excess concentration recovery ($5{,}182$\,h), (c) Dummerstorf CO$_2$-balance emission ratio MAE across $k\in\{2,3,4\}$, and (d) LW4 3D ($k=10$) accuracy--runtime Pareto frontier showing warm (filled) and cold (diamond) RTX 3090 fit times.}
+\label{fig:experimental}
+\end{figure*}
+
+\FloatBarrier
+
+\section{Discussion and Practical Engineering Guidelines}
+\label{sec:discussion}
+
+\subsection{Practical Guidelines for Naturally Ventilated Livestock Barns}
+\reftotab{tab:deployment_guide} integrates physical constraints, budgets, and hardware choices for practitioners:
+\begin{enumerate}
+\item \textbf{Reconciling Point-Inlet vs Multi-Orifice Line Budgets:} In large single-point barns (BeLuVa, $68$--$137$\,m length), stepping from $k=5$ to $k=10$ cuts 3D \COtwo error by $26.5\%$ ($8.61\to 6.33\%$, $4.09\to 2.96$\,ppm) and tracer \NHthree by $29.6\%$ ($12.21\to 8.60\%$, \texttt{GBM-MS}), while $k=20$ lowers \COtwo to $4.34\%$ ($2.01$\,ppm). Thus $k=10$--$20$ point inlets capture mesoscale plume shifts accurately under equal-flow pneumatic multiplexing. By contrast, when existing multi-orifice sampling tubes span whole walls and central alleys as in Dummerstorf \citep{janke2020calculation}, each line already spatially integrates local concentration along tens of orifices; choosing $k=3$--$4$ of 6 lines captures excess fluctuations within $13$--$21\%$ and CO$_2$-balance ratios within $14.5\%$ $\Delta\mathrm{NH}_3/\Delta\mathrm{CO}_2$ and $6.8\%$ $\Delta\mathrm{CH}_4/\Delta\mathrm{CO}_2$ at a fraction of multi-port analyser switching time.
+\item \textbf{Alley Clearance, Roof Trusses, and Plumbing Hardware:} Enforcing animal-safe overhead clearance ($Y\ge 3.0$\,m) plus $\ge 4.0$\,m clearance over drive-through feed alleys and attaching probes along existing 5.7\,m roof trusses maintains $6.56$--$7.06\%$ \COtwo ($k=10$ median $Y=3.76$--$3.99$\,m), far outperforming flush purlin placement (\texttt{roof\_near}: $12.6$--$13.8\%$). In real barns, hanging tubes of unequal drop length from roof trusses requires calibrated \textbf{critical orifices} at each inlet to guarantee equal airflow mixing, while joint \COtwoNHthree monitoring demands \textbf{heated PTFE tubing} to avoid \NHthree wall adsorption and water condensation.
+\item \textbf{Passive Equal-Weight vs Simplex-Weighted Arrays:} For pneumatic manifolds, equal-weight discrete \texttt{BCD} is physically mandatory and tolerates 2-sensor failure cleanly ($9.08\%$ \COtwo). Where continuous individual-point electronic analysers are installed, non-negative simplex weights (\texttt{GBM-SV-NNLS}, $8.15\%$, $0$ negative weights) offer modest in-distribution gains over equal weights ($8.33\%$) provided fault-handling renormalises active weights upon sensor dropout ($8.99\%$ vs $19.51\%$ unrenormalised).
+\item \textbf{Selecting Covers and Software Interface:} Default to \texttt{GBM-SV-MS} (with $0\%$ overlap for steady interpolation or training-selected nested inner-CV overlap \texttt{SV-InnerCV} under angular shifts) on 3D gable barns and prime budgets ($k=5$), or \texttt{GBM-MS} on \NHthree/regular plans. Multi-scenario optimisation across arbitrary CFD exports runs in $<1$\,s via the Python API (\url{https://github.com/a11to1n3/GBM}), with a single-field CSV smoke CLI for rapid checks.
+\end{enumerate}
+
+\input{tables/table_deployment_guide.tex}
+
+\subsection{Methodological Insights, Boundaries, and Limitations}
+Equal-budget experiments isolate two core algorithmic findings. First, eliminating two-stage \emph{k}-means coordinate averaging in favour of joint multi-scenario discrete \texttt{BCD} reduces held-out MAE by $37$--$39\%$ ($13.24\% \to 8.06$--$8.29\%$). Second, comparing equal-budget \texttt{Unconstrained-BCD} ($3.31\%$ train, $13.15\%$ Leave-Angle-Out), \texttt{SV-InnerCV} ($11.45\%$), and \texttt{DataMapper-ov50} ($12.73\%$) establishes an unambiguous empirical result: \emph{geometric spatial stratification acts as a structural basin-selection regulariser}, whereas quantile concentration-lens TDA Mapper offers no generalisation benefit over floor-plan geometry when wind or convection shifts reshape concentration fields.
+
+Five study limitations bound practical deployment. First, BeLuVa models steady-state RANS across a single barn cross-section ($W=34.2$\,m, $11.5$\,m ridge; only length $LW$ varies) and scales \NHthree as a passive tracer; field deployment in structurally distinct geometries or transient turbulent regimes may require re-training on target-specific CFD. Second, although Yi and Dummerstorf validate empirical transfer and CO$_2$-balance ratio recovery, neither dataset pairs a CFD-optimised 3D layout against full-volume empirical measurements inside the \emph{same} barn (no sim-to-real deployment test exists). Third, volume-mean indoor sensors estimate $\bar{c}_{\mathrm{in}}(t)$, not outflow-weighted exhaust fluxes or acute animal-level welfare spikes near manure alleys ($Y<2.0$\,m). Fourth, strictly on the thin 2D horizontal slice ($Y=3.15$\,m), $90^\circ$ wind rotation shifts plumes across pool boundaries so stochastic \texttt{SA-MS} performs strongly overall unless nested inner-CV overlap or full 3D overhead suspension is available. Fifth, practical deployment cost and analyser switching-cycle losses were discussed structurally rather than formulated inside a formal multi-objective cost optimiser.
+
+\section{Conclusions}
+\label{sec:conclusions}
+
+We presented a spatially stratified multi-scenario discrete optimisation framework (\texttt{gbm} v2.0) pairing horizontal-plan Soft-Voronoi (\texttt{GBM-SV-MS}) and rectangular (\texttt{GBM-MS}) covers with Hall-repaired multi-start discrete Block Coordinate Descent (\texttt{BCD}) for equal-weight $k$-sensor placement in naturally ventilated livestock buildings. Across 242 BeLuVa CFD scenarios, \texttt{GBM-SV-MS} ranks first under Stratified 80/20 ($2.97$, $8.33\pm 1.75\%$ MAE) and Leave-Regime-Out ($4.08$, $10.46\%$), generalises more robustly than equal-budget unconstrained \texttt{BCD} under wind-direction shift ($11.97\%$ vs $13.15\%$ and training-only inner-CV $11.45\%$), outperforms two-stage \emph{k}-means ($13.38$--$13.87\%$) and fixed or nested-CV ridge-weighted \texttt{POD-QR} ($30.30$--$32.47\%$, $36/36$ wins), and runs in $0.125$\,s warm ($0.723$\,s cold) on $1.33\times 10^6$ voxels. Empirical benchmarks confirm top L2CO transfer on wind-tunnel tracer gas ($6.67\pm 4.82\%$) and optimal 6-line recovery on 5,606-h full-scale dairy barn data ($14.51\%$ $\Delta\mathrm{NH}_3/\Delta\mathrm{CO}_2$ ratio MAE at $k=4$), while overhead ($\ge 3$--$4$\,m feed-alley), 5.7\,m truss-bay, and joint \COtwoNHthree designs deliver practical guidance for agricultural monitoring.
+
+\section*{Acknowledgements}
+This work was supported by the Lower Saxony Ministry of Science and Culture (MWK) via the zukunft.niedersachsen program of the Volkswagen Foundation (ZN4072, ZN4219), and conducted in cooperation with the BeLuVa2.0 project \citep{beluva2_dfg} funded by the Deutsche Forschungsgemeinschaft (DFG, HE 7811/2-3).
+
+\section*{Declaration of Generative AI and AI-assisted technologies in the writing process}
+During the preparation of this work the authors used Anthropic Claude, Google Gemini, and OpenAI Codex coding and writing assistants to support software refactoring, code verification, LaTeX formatting, and language editing. After using these tools, the authors reviewed, verified, and edited all code, numerical experiments, and manuscript text as needed and take full responsibility for the content of the published article.
+
+\section*{Data availability}
+The BeLuVa CFD ensemble \citep{CFDdata}, wind-tunnel pig-barn tracer dataset \citep{yi2026pigbarn}, and Dummerstorf dairy barn campaign \citep{janke2020dataset} are publicly archived under their DOIs. All Python v2.0.0 source code, 12 standalone CPU unit tests, benchmark runners, archived compact result JSONs (\texttt{results/v2/}), and deterministic figure/table generators are released at \url{https://github.com/a11to1n3/GBM}.
+
+\section*{CRediT authorship contribution statement}
+\textbf{ADP}: Conceptualisation, Methodology, Software, Validation, Formal analysis, Investigation, Writing -- Original Draft, Writing -- Review \& Editing, Visualisation.
+\textbf{AA, ASB}: Resources, Data Curation, Review \& Editing.
+\textbf{SH, DJ, TA, MA}: Conceptualisation, Methodology, Writing -- Review \& Editing.
+\textbf{TR}: Conceptualisation, Methodology, Supervision, Writing -- Review \& Editing, Project administration.
+
+\clearpage
+\appendix
+\makeatletter
+\@addtoreset{table}{section}
+\@addtoreset{equation}{section}
+\makeatother
+\renewcommand{\thetable}{\Alph{section}.\arabic{table}}
+\renewcommand{\theequation}{\Alph{section}.\arabic{equation}}
+
+\section{Abbreviations}
+\label{appendix:abbreviations}
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Abbreviations used throughout the manuscript.}
+\label{tab:abbreviations}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{ll ll}
+\toprule
+Abbrev. & Definition & Abbrev. & Definition \\
+\midrule
+2D / 3D & Horizontal plane ($Y=3.15$\,m) / Full interior volume & AOZ & Animal occupied zone \\
+BCD & Discrete block coordinate descent & CD & Nemenyi critical difference \\
+CFD & Computational fluid dynamics & $D-1$ & Horizontal-plan cover $(X,Z)$ leaving height $Y$ free \\
+GA-MS & Multi-scenario genetic algorithm & GBM & Software family identifier (\texttt{gbm} v2.0) \\
+GBM-MS & Overlapping $D-1$ rectangular cover + BCD & GBM-SV-MS & Overlapping $D-1$ Soft-Voronoi cover + BCD \\
+GBM-SV-NNLS & Soft-Voronoi layout + simplex NNLS weights & L2CO / LOCO & Leave-2-campaigns-out / Leave-1-campaign-out CV \\
+$LW$ & Barn length-to-width ratio & MAE & Mean absolute error \\
+NV & Naturally ventilated & POD-QR & SVD/POD + column-pivoted QR (with/without Ridge) \\
+PSO-MS & Multi-scenario particle swarm opt. & SA-MS & Multi-scenario simulated annealing \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\section{Mathematical Proofs Aligned with Implementation}
+\label{appendix:proofs}
+
+\begin{theorem}[Coverage and Sampled-Point Overlap of $D-1$ Covers]
+\label{thm:cover}
+Let $\mathcal{X} = \{x_1,\dots,x_N\} \subset \Omega_{\mathrm{feas}}$ be any finite non-empty domain with horizontal projection $\pi_{XZ}:\mathcal{X}\to\R^2$. Both the padded rectangular cover (\texttt{build\_d\_minus\_1\_cover}) and Soft-Voronoi cover (\texttt{build\_soft\_voronoi\_cover}, for any $p \ge 0$ and distinct cluster centres $\{c_1,\dots,c_k\}$) satisfy $\mathcal{X} = \bigcup_{r=1}^k U_r$. Specifically: (i) at $p=0$, explicit unique tie assignment yields a strict disjoint partition ($0\%$ multi-pool membership); and (ii) for $p>0$, any two adjacent pools $U_r, U_{r'}$ satisfy $U_r \cap U_{r'} \neq \emptyset$ whenever $\pi_{XZ}(\mathcal{X})$ contains at least one sampled grid point within the corresponding $\delta$-pad or $(1+p/100)\,d_{\min}(x)$ band.
+\end{theorem}
+\begin{proof}
+For rectangular covers with $p=0$, each coordinate maps to a single integer index $\min(\lfloor (v-v_{\min})/w \rfloor, m-1)$, assigning every point to exactly one box; for $p>0$, independent boundary checks $v_r^{\mathrm{lo}} - 10^{-6} \le v \le v_r^{\mathrm{hi}} + 10^{-6}$ include every point in its own base cell and assign any sampled point inside the $\delta=\frac{p}{200}w$ band to both adjacent cells. For Soft-Voronoi, every $x\in\mathcal{X}$ attains $d_{\min}(x)=\min_j \|\pi_{XZ}(x)-c_j\|_2$ at some nearest index $r^\star$ (smallest tie index when $p=0$), guaranteeing coverage; when $p>0$, any sampled grid point satisfying $\|\pi_{XZ}(x)-c_{r'}\|_2 \le (1+p/100)\,d_{\min}(x)$ belongs to both $U_{r^\star}$ and $U_{r'}$. Empirical multi-pool overlap fractions measured directly on BeLuVa grids are reported in Table~\ref{tab:ablation}.
+\end{proof}
+
+\begin{theorem}[Feasible Synchronisation, Monotonic Descent, and Terminating $\varepsilon$-1-Opt]
+\label{thm:bcd}
+Let $\mathcal{A}_k(\mathcal{U}) \neq \emptyset$ (guaranteed if the cover bipartite incidence graph satisfies Hall's marriage condition \citep{hall1935representatives}). Then maximum bipartite matching constructs a valid distinct initial tuple $\mathbf{q}^{(0)} \in \mathcal{A}_k(\mathcal{U})$. In exact arithmetic over the finite set $|\mathcal{A}_k(\mathcal{U})| \le \binom{N}{k}k! < \infty$, Algorithm~\ref{alg:bcd} descends strictly monotonically across accepted updates and terminates in finitely many sweeps. In \texttt{float32}/\texttt{float64} implementation, any run terminating before the sweep cap $T=25$ ($\mathrm{hit\_cap}=0$) yields a layout $\mathbf{q}^\star \in \mathcal{A}_k(\mathcal{U})$ satisfying verified $\varepsilon$-1-optimality up to acceptance tolerance $\mathrm{tol}(L^\star) = 10^{-7}\max(L^\star, 10^{-12})$ across every pool:
+\begin{equation}
+\mathcal{L}_{\mathrm{rel}}(q^\star_1, \dots, i, \dots, q^\star_k) \ge \mathcal{L}_{\mathrm{rel}}(\mathbf{q}^\star) - \mathrm{tol}(\mathcal{L}_{\mathrm{rel}}(\mathbf{q}^\star))
+\quad \forall r \in \{1,\dots,k\},\; \forall i \in U_r \setminus \{q^\star_j : j\neq r\}.
+\end{equation}
+\end{theorem}
+\begin{proof}
+Constructing an unweighted bipartite graph between pools $\{1,\dots,k\}$ and candidate nodes $\{1,\dots,N\}$ with edge $(r,i) \iff i\in U_r$, Hall's condition ensures a matching of size $k$, which \texttt{maximum\_bipartite\_matching} finds in $O(E\sqrt{V})$ time to yield a valid $\mathbf{q}\in\mathcal{A}_k(\mathcal{U})$ (falling back gracefully only if the cover itself admits no distinct representative). Each accepted move replaces $q_r$ with distinct $i^\star\in U_r\setminus\{q_j:j\neq r\}$ and strictly reduces loss by more than $\mathrm{tol}(L)>0$, preventing cycles on finite $\mathcal{A}_k(\mathcal{U})$. When terminating cleanly with $\mathrm{changed}=\mathrm{false}$ ($\mathrm{hit\_cap}=0$, verified in $100\%$ of all 36 BeLuVa cells and ablation runs), an exhaustive sweep over all $r$ confirmed no single-coordinate replacement improves the objective beyond $\mathrm{tol}(L^\star)$.
+\end{proof}
+
+\begin{proposition}[Scale Invariance Above the Numerical Floor]
+\label{prop:scale}
+Let all scenario concentrations be scaled by $\alpha > 0$ such that every scenario mean remains safely above the numerical floor ($\min_s \alpha\mu_s \gg 10^{-30}$, avoiding \texttt{float32} underflow). Then $M_{s,i}(\alpha) = (\alpha c_s(x_i))/(\alpha\mu_s)$ is invariant up to floating-point rounding, so Algorithm~\ref{alg:bcd} and all comparators operating on $M$ produce scale-invariant layouts $\mathbf{q}^\star$. Unlike global constant-factor scaling of raw single-scenario errors, normalising each scenario $s$ individually by $\mu_s$ equalises scenario weights across regimes with large concentration differences.
+\end{proposition}
+
+\section{Hyperparameter Settings, Computational Budgets, and Hardware Timings}
+\label{appendix:hyperparams}
+\reftotab{tab:hyperparameters} summarises hyperparameters and evaluation budgets across all 18 comparators. Zero gas-specific tuning is used anywhere. GPU/CPU objective parity holds within $<10^{-5}$ on synthetic grids ($N=15{,}000$), while full $1.33\times 10^6$-voxel LW4 3D $k=10$ fits execute on NVIDIA RTX 3090 in $0.125$\,s warm / $0.723$\,s cold (\texttt{GBM-SV-MS}), $0.428$\,s warm / $0.562$\,s cold (\texttt{GBM-MS}), $2.222$\,s warm / $2.476$\,s cold (\texttt{GBM-Mapper-MS}), and $0.735$\,s warm / $1.583$\,s cold (\texttt{BCD-Unconstrained-MS}).
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{Hyperparameter settings and equalised computational budgets across all 18 comparators.}
+\label{tab:hyperparameters}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lll}
+\toprule
+Method Family & Core Settings / Hyperparameters & Computational Budget \& Notes \\
+\midrule
+\texttt{GBM-SV-MS} & $D-1$ Soft-Voronoi $k$-means on $(X,Z)$, $p=50\%$ (or $0\%$/Inner-CV) & Discrete BCD: 3 Hall-valid starts, $T \le 25$ sweeps \\
+\texttt{GBM-MS} & Aspect-aware $D-1$ $(k_x,k_z)$ grid on $(X,Z)$, $p=50\%$ & Discrete BCD: 3 Hall-valid starts, $T \le 25$ sweeps \\
+\texttt{GBM-Mapper-MS} & Emp.\ quantile lenses $(\bar{r}_i, \sigma_i)$, $4\times 2$ cover, $p=50\%$ & Fitted strictly on $\mathcal{S}_{\mathrm{tr}}$ + 3-start BCD ($T \le 25$) \\
+\texttt{BCD-Unconstrained-MS} & No cover ($U_r=\mathcal{X}$), identical 3-start init & Full-domain discrete BCD: 3 starts, $T \le 25$ sweeps \\
+\texttt{SA-MS} & Geometric cooling $T_0=0.1 \to T_1=10^{-4}$ & 2,000 single-sensor proposal evaluations + init \\
+\texttt{GA-MS} & Population $40$, crossover $0.8$, mutation $0.15$, tournament 3 & 50 generations (2,040 scored layouts + uniqueness repair) \\
+\texttt{PSO-MS} & Swarm $40$, inertia $w=0.7$, $c_1=c_2=1.5$ in $[0,1]^d$ & 50 epochs (2,000 evals, per-epoch unique KD-tree snap) \\
+\texttt{Greedy-MS} & Sequential min-MAE addition & $k$ full passes over $N$ \\
+\texttt{POD-QR} & Top-$k$ POD modes + pivoted QR (covariance if $S>N$) & Deterministic unweighted spatial average \\
+\texttt{POD-QR-Ridge} / \texttt{-CV} & QR locations + Ridge ($\lambda=10^{-2}$ fixed or 5-fold mean-CV) & Unconstrained linear weights $\mathbf{w}$ on $M_{\mathrm{tr}}$ \\
+\texttt{GBM-SV-NNLS} & \texttt{GBM-SV-MS} locations + simplex NNLS ($w_j\ge 0,\sum w_j=1$) & Non-negative simplex weights fitted on $C_{\mathrm{tr}}$ \\
+\texttt{Uniform} / \texttt{Centroidal-KM} & Aspect-aware lattice or geometry \emph{k}-means (\texttt{n\_init=10}) & Pure spatial baselines snapped uniquely to $\mathcal{X}$ \\
+\texttt{Random} & Uniform random distinct $k$-subset draw & 20 independent draws averaged per split \\
+Two-Stage (\texttt{GBM/Greedy/KMC}) & Per-scenario solve + \emph{k}-means coordinate aggregation & Aggregated across $\mathcal{S}_{\mathrm{tr}}$ and snapped to $\mathcal{X}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\clearpage
+\section{Full 36-Cell Held-Out BeLuVa Benchmark Table}
+\label{appendix:detailed_tables}
+\input{tables/table_detailed_beluva.tex}
+
+\section{CFD Simulation Details}
+\label{appendix:cfd}
+The BeLuVa simulations \citep{CFDdata,DoumbiaAOZModeling,DoumbiaGasDispersion,DoumbiaAERModeling} model a full-scale naturally ventilated dairy cattle barn (single cross-section width $34.2$\,m, nominal ridge height $11.5$\,m, lengths $68.4$, $102.6$, and $136.8$\,m). Key CFD solver and dataset parameters appear in \reftotab{tab:cfd_details}.
+
+\begin{table}[htbp]
+\centering
+\scriptsize
+\caption{BeLuVa CFD ensemble specifications and exact interior masking used throughout.}
+\label{tab:cfd_details}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{ll}
+\toprule
+Parameter / Item & Setting / Value \\
+\midrule
+Barn aspect ratios ($LW$) & $LW\in\{2, 3, 4\}$ ($L = 68.4, 102.6, 136.8$\,m; width $W=34.2$\,m) \\
+Scenario counts & 242 complete scenarios ($81$ LW2, $81$ LW3, $80$ LW4; 1 empty 0-byte export excluded) \\
+Ventilation regimes & Forced (\texttt{For}: 80), Mixed (\texttt{Mix}: 81), Natural (\texttt{Nat}: 81) \\
+Sidewall openings \& wind angles & \texttt{Open} (80), \texttt{OpenUp} (81), \texttt{OpenDown} (81); incidence $0^\circ$ (81), $45^\circ$ (81), $90^\circ$ (80) \\
+Turbulence \& solver & Steady-state 3D RANS, ANSYS Fluent, standard $k$--$\omega$ closure, $0.8$\,m / $0.4$\,m hybrid mesh \\
+Atmospheric inflow boundary & Power-law wind profile ($\alpha=0.16$, $z_0=0.068$\,m), domain $4W$ upstream / $6W$ downstream \& top \\
+Animal occupied zone (AOZ) & Anisotropic porous medium resistance + metabolic heat/\COtwo and floor tracer \NHthree sources \\
+Canonical export grid & $(n_x, n_y, n_z) = (100, 50, 100\cdot LW)$ spanning $X\in[-17.10, 17.10]$, $Y\in[0.39, 11.66]$\,m \\
+Interior domain counts ($N$) & Full 3D: $659{,}402$ (LW2), $992{,}756$ (LW3), $1{,}325{,}591$ (LW4); 2D ($Y=3.15$\,m): $19{,}762$--$39{,}702$ \\
+Mounting-zone counts ($N$) & Overhead: $403{,}591$--$810{,}660$; 4\,m Alley: $387{,}633$--$778{,}699$; Truss: $73{,}262$--$146{,}509$; Roof-Near: $106{,}430$--$213{,}901$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\bibliographystyle{elsarticle-harv}
+\bibliography{ref}
+
+\end{document}
