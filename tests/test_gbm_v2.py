@@ -640,12 +640,12 @@ def test_perseus_coreset_and_weights_from_barcodes():
     assert len({0, 1, 2, 3}.intersection(set(c_idx.tolist()))) >= 1
 
 
-def test_cli_design_with_morse_flags_and_version_210(tmp_path, capsys):
+def test_cli_design_with_morse_flags_and_version_211(tmp_path, capsys):
     import pandas as pd
     import gbm
     from gbm.cli import main as cli_main
 
-    assert gbm.__version__ == "2.1.0"
+    assert gbm.__version__ == "2.1.1"
     assert isinstance(gbm.has_perseus(), bool)
 
     xs = np.linspace(-8.0, 8.0, 6, dtype=np.float32)
@@ -673,3 +673,154 @@ def test_cli_design_with_morse_flags_and_version_210(tmp_path, capsys):
     out_df = pd.read_csv(out_csv)
     assert len(out_df) == 4
     assert bool((out_df["Y_m"] >= 3.0 - 1e-3).all())
+
+
+def test_solve_bcd_and_morse_float64_near_zero_descent():
+    from gbm.methods import solve_bcd_morse
+
+    def _loss64(M_arr, t_arr, sel_idx):
+        return float(np.abs(M_arr[:, sel_idx].astype(np.float64).mean(axis=1) - t_arr.astype(np.float64)).mean())
+
+    M_basic = (1.0 + np.array([[16, -43, -26, -22, 0, -22, 36, -28], [-11, -20, -51, 28, -43, -33, 46, 72]]) * (2.0 ** -24)).astype(np.float32)
+    coords = np.zeros((8, 2), dtype=np.float32)
+    t = np.ones(2, dtype=np.float32)
+    pools = [np.array([0, 3, 6], dtype=np.int32), np.array([1, 4, 7], dtype=np.int32), np.array([2, 5], dtype=np.int32)]
+    q_b, info_b = solve_bcd(M_basic, t, coords, pools, init_override=np.array([0, 1, 2], dtype=np.int32), force_cpu=True)
+    l_64_b = _loss64(M_basic, t, q_b)
+    assert np.isclose(l_64_b, info_b["train_loss"], atol=1e-15)
+    assert info_b["hit_cap"] == 0
+    assert l_64_b < _loss64(M_basic, t, np.array([6, 4, 5], dtype=np.int32))
+
+    # Morse near-zero case: exact float64 preserves [3,4,5] < [0,4,5]
+    u_m = np.array([[4, -9, 10, -2, -1, 3], [5, -6, 12, -3, -2, 5]], dtype=np.float64)
+    M_m = (1.0 + u_m * (2.0 ** -24)).astype(np.float32)
+    tau = np.array([1e-5, 2e-5, 0.0, 0.0, 0.0, 0.0], dtype=np.float64)
+    pools_m = [np.array([0, 3], dtype=np.int32), np.array([1, 4], dtype=np.int32), np.array([2, 5], dtype=np.int32)]
+    q_m, info_m = solve_bcd_morse(
+        M_m,
+        t,
+        np.zeros((6, 2), dtype=np.float32),
+        pools_m,
+        extremality=tau,
+        morse_reg=0.02,
+        init_override=[np.array([0, 1, 2], dtype=np.int32), np.array([3, 4, 5], dtype=np.int32)],
+        force_cpu=True,
+    )
+    l_64_win = _loss64(M_m, t, q_m) + 0.02 * float(tau[q_m].mean())
+    assert np.isclose(l_64_win, info_m["train_loss"], atol=1e-15)
+    assert l_64_win <= _loss64(M_m, t, np.array([0, 4, 5], dtype=np.int32)) + 0.02 * float(tau[[0, 4, 5]].mean())
+
+
+def test_cubical_v_construction_h0_prominence_corner_cases():
+    from gbm.topology import compute_cubical_morse_prominence
+
+    # Extreme negative sentinel (-1e16) must not erase finite bar [1.1, 1.2] via float64 rescaling
+    arr1 = np.array([[1.1, 1.2, -1e16]], dtype=np.float64)
+    p1, b1 = compute_cubical_morse_prominence(arr1, sign=1, aggregation="basin")
+    assert np.isfinite(p1).all()
+    assert abs(float(p1[0, 0]) - 0.1) < 1e-12
+    fin1 = b1[np.isfinite(b1[:, 1])]
+    assert fin1.shape == (1, 2) and np.allclose(fin1[0], [1.1, 1.2], atol=1e-12)
+
+    # Tied saddle reflection invariance at sign=+1
+    arr2 = np.array([[0.0, 2.0, 1.0, 2.0, -1.0]], dtype=np.float64)
+    p2_a, b2_a = compute_cubical_morse_prominence(arr2, sign=1, aggregation="basin")
+    p2_b, b2_b = compute_cubical_morse_prominence(arr2[:, ::-1], sign=1, aggregation="basin")
+    assert np.allclose(p2_a, p2_b[:, ::-1], atol=1e-12)
+    assert abs(float(p2_a[0, 0]) - 2.0) < 1e-12
+    fin2_a = b2_a[np.isfinite(b2_a[:, 1])]
+    fin2_b = b2_b[np.isfinite(b2_b[:, 1])]
+    assert fin2_a.shape == fin2_b.shape and np.allclose(fin2_a, fin2_b, atol=1e-12)
+
+    # Disconnected valid mask emits both essential bars [0.0, inf] and [2.0, inf]
+    arr3 = np.array([[0.0, np.nan, 2.0]], dtype=np.float64)
+    p3, b3 = compute_cubical_morse_prominence(arr3, sign=1, aggregation="basin")
+    assert np.isnan(p3[0, 1]) and np.isfinite(p3[0, 0]) and np.isfinite(p3[0, 2])
+    ess3 = b3[~np.isfinite(b3[:, 1])]
+    assert ess3.shape == (2, 2) and np.allclose(np.sort(ess3[:, 0]), [0.0, 2.0], atol=1e-12)
+
+    # 3D NaN-masked volume
+    rng = np.random.default_rng(7)
+    arr3d = rng.normal(loc=5.0, scale=2.0, size=(4, 5, 6))
+    arr3d[0, 0, :] = np.nan
+    p3d, b3d = compute_cubical_morse_prominence(arr3d, sign=-1, aggregation="basin")
+    assert p3d.shape == arr3d.shape
+    assert np.all(np.isnan(p3d[0, 0, :]))
+    assert np.all(np.isfinite(p3d[~np.isnan(arr3d)]))
+    assert np.sum(~np.isfinite(b3d[:, 1])) >= 1
+
+
+def test_cli_design_zero_heldout_mask_leakage_and_options(tmp_path, monkeypatch, capsys):
+    from gbm import cli
+
+    xs = np.arange(6, dtype=np.float64)
+    zs = np.arange(6, dtype=np.float64)
+    coords = np.array([(x, z) for x in xs for z in zs])
+    rng = np.random.default_rng(42)
+    fields = np.exp(rng.normal(0.0, 0.6, (12, len(coords)))) + 0.1
+    files = []
+    for i, c in enumerate(fields):
+        p = tmp_path / f"sc_{i:02d}.csv"
+        pd.DataFrame({
+            "X": coords[:, 0],
+            "Z": coords[:, 1],
+            "Carbon": c,
+            "Interior": np.ones(len(coords), dtype=int),
+        }).to_csv(p, index=False)
+        files.append(p)
+
+    alt = tmp_path / "heldout_flipped.csv"
+
+    def _run_trace(sc_paths, out_path):
+        fold_fits = []
+        orig_fit = cli._fit_design_layout
+
+        def _wrapped_fit(*args, **kwargs):
+            sel, info = orig_fit(*args, **kwargs)
+            fold_fits.append((len(args[3]), args[3][sel].copy()))
+            return sel, info
+
+        monkeypatch.setattr(cli, "_fit_design_layout", _wrapped_fit)
+        rc = cli.main([
+            "design", "--dim", "2D", "--scenarios", *[str(x) for x in sc_paths],
+            "--conc-col", "Carbon", "--interior-col", "Interior", "--k", "4",
+            "--morse-prune-pct", "15", "--morse-reg", "0.02", "--out-csv", str(out_path),
+        ])
+        assert rc == 0
+        return fold_fits
+
+    for n_sc in (4, 12):
+        clean_fits = _run_trace(files[:n_sc], tmp_path / f"clean_{n_sc}.csv")
+        pd.DataFrame({
+            "X": coords[:, 0],
+            "Z": coords[:, 1],
+            "Carbon": fields[0],
+            "Interior": np.array([0] + [1] * (len(coords) - 1), dtype=int),
+        }).to_csv(alt, index=False)
+        flipped_fits = _run_trace([alt, *files[1:n_sc]], tmp_path / f"flip_{n_sc}.csv")
+        # Full fit (index 0) sees the masked row (35 points), while fold 0 (index 1, holding out scenario 0) stays untouched (36 points)
+        assert flipped_fits[0][0] == 35
+        assert clean_fits[1][0] == 36 and flipped_fits[1][0] == 36
+        assert np.array_equal(clean_fits[1][1], flipped_fits[1][1])
+
+    # --no-cv prints N/A (CV disabled) when n_sc >= 2
+    capsys.readouterr()
+    rc_ncv = cli.main([
+        "design", "--dim", "2D", "--scenarios", *[str(x) for x in files[:3]],
+        "--conc-col", "Carbon", "--k", "4", "--no-cv", "--out-csv", str(tmp_path / "nocv.csv"),
+    ])
+    assert rc_ncv == 0
+    assert "N/A (CV disabled)" in capsys.readouterr().out
+
+    # Absent perseus-tda with --perseus-weights exits cleanly with code 2, no traceback, no output file
+    monkeypatch.setitem(sys.modules, "perseus", None)
+    no_out = tmp_path / "absent_perseus.csv"
+    capsys.readouterr()
+    rc_abs = cli.main([
+        "design", "--dim", "2D", "--scenarios", *[str(x) for x in files[:3]],
+        "--conc-col", "Carbon", "--k", "4", "--perseus-weights", "1.0", "--out-csv", str(no_out),
+    ])
+    captured = capsys.readouterr()
+    assert rc_abs == 2
+    assert "Traceback" not in captured.err and "Traceback" not in captured.out
+    assert not no_out.exists()

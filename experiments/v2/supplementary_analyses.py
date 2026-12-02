@@ -1,4 +1,4 @@
-"""Supplementary Stage-5/6 analyses for COMPAG v2.0.2:
+"""Supplementary Stage-5/6 analyses for COMPAG v2.1.1:
 1. Exact split-inclusion scenario weights reconciling per-scenario & split means.
 2. Zero-CFD cross-geometry normalized coordinate transfer (LW2/3/4 pairwise),
    staggered heuristic baseline, manifold tubing routing lengths, & truss-offset sweep.
@@ -656,7 +656,7 @@ def compute_dummerstorf_extended(csv_path: str) -> Dict[str, Any]:
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run v2.0.2 supplementary verification analyses.")
+    parser = argparse.ArgumentParser(description="Run v2.1.1 supplementary verification analyses.")
     parser.add_argument("--npz-dir", default=os.environ.get("GBM_CFD_NPZ_DIR", "data/cfd_npz"))
     parser.add_argument("--manifest", default=os.environ.get("GBM_MANIFEST_PATH", "data/beluva_manifest.json"))
     parser.add_argument("--beluva-json", default="results/v2/pilot_beluva.json")

@@ -2,7 +2,7 @@
 \begin{table*}[htbp]
 \centering
 \scriptsize
-\caption{Proved-rational Perseus 6.1.0 persistent homology and Chebyshev-1 / Graph-Morse stability summary (all CIs via 1,000 split-weight-aligned scenario-clustered block-bootstrap draws). (a) BeLuVa 36-cell comparison vs \texttt{GBM-SV-MS}. (b) 12-cell ($k=10$, 20 splits) CFD coreset compression ($m\in\{6,10,15,20\}$ vs \texttt{Full-Train}). (c) Practical 3D $k=10$ mounting zones / \NHthree stress, \citet{yi2026pigbarn} 9-task Graph-Morse, and obstructed two-compartment Flag nerve (showing honest \texttt{LAO} trade-off).}
+\caption{Proved-rational Perseus 6.1.0 persistent homology and Chebyshev-1 / Graph-Morse benchmark summary (Panel a--b CIs via 1,000 split-weight-aligned scenario-clustered block-bootstrap draws). (a) BeLuVa 36-cell comparison vs \texttt{GBM-SV-MS} (9 variants $\times$ 3 protocols = 27 unadjusted comparisons; \texttt{Morse-Prune(10\%)} \texttt{LAO} and \texttt{Morse-Reg(0.02/0.10)} \texttt{LRO} degrade significantly). (b) 12-cell equal-weight CFD coreset curves ($k=10$, 20 splits; $m\in\{6,10,15,20\}$ vs \texttt{Full-Train}). (c) Exploratory 3D $k=10$ mounting zones / \NHthree stress (all best-column paired split CIs span zero), \citet{yi2026pigbarn} 9-task Graph-Morse (\texttt{R0.05} selected post-hoc across 4 variants), and synthetic 3D candidate partition over unobstructed RANS fields.}
 \label{tab:perseus_topology}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{l rrrrrr}
@@ -11,6 +11,7 @@
 Variant & 80/20 Mean & 80/20 $\Delta$ [95\% CI] & LRO Mean & LRO $\Delta$ [95\% CI] & LAO Mean & LAO $\Delta$ [95\% CI] \\
 \midrule
 \texttt{GBM-SV-MS} & 8.33\% & Ref. & 10.46\% & Ref. & 11.97\% & Ref. \\
+\texttt{GBM-SV-PerseusW(-0.5)} & 8.22\% & -0.10 [-0.28, +0.07] & 10.72\% & +0.26 [-0.14, +0.63] & 12.38\% & +0.41 [-0.04, +0.89] \\
 \texttt{GBM-SV-PerseusW(0.5)} & \textbf{8.16\%} & -0.16 [-0.35, -0.00] & 10.59\% & +0.13 [-0.34, +0.57] & 12.18\% & +0.21 [-0.26, +0.70] \\
 \texttt{GBM-SV-PerseusW(1.0)} & 8.32\% & -0.01 [-0.19, +0.17] & 10.40\% & -0.05 [-0.43, +0.33] & 11.89\% & -0.08 [-0.53, +0.36] \\
 \texttt{GBM-SV-PerseusW-CV} & 8.28\% & -0.04 [-0.19, +0.11] & 10.73\% & +0.28 [-0.12, +0.67] & 11.90\% & -0.07 [-0.45, +0.34] \\
@@ -20,7 +21,7 @@ Variant & 80/20 Mean & 80/20 $\Delta$ [95\% CI] & LRO Mean & LRO $\Delta$ [95\% 
 \texttt{Morse-Reg(0.05)} & 8.22\% & -0.11 [-0.24, +0.01] & 10.74\% & +0.28 [-0.12, +0.67] & 12.27\% & +0.30 [-0.03, +0.64] \\
 \texttt{Morse-Reg(0.10)} & 8.24\% & -0.09 [-0.23, +0.07] & 11.10\% & +0.65 [+0.25, +1.03] & 12.02\% & +0.05 [-0.46, +0.63] \\
 \midrule
-\multicolumn{7}{c}{(b) 12-Cell CFD Scenario-Budget Coreset Curves ($k=10$, Stratified 80/20, 20 Splits; Full-Train Mean = 8.11\%)} \\
+\multicolumn{7}{c}{(b) 12-Cell Equal-Weight CFD Scenario-Budget Coreset Curves ($k=10$, Stratified 80/20, 20 Splits; Full-Train Mean = 8.11\%)} \\
 Training Budget $m$ & \texttt{Perseus-FPS} & \texttt{Perseus-KMed} & \texttt{Voxel-PCA-FPS} & \texttt{Random-Sub} & \texttt{Full-Train} & FPS $\Delta$ vs Rand [95\% CI] \\
 \midrule
 $m = 6$ scenarios & \textbf{11.17\%} & 12.03\% & 11.18\% & 12.18\% & 8.11\% & -1.01 [-1.45, -0.55] \\
@@ -28,14 +29,14 @@ $m = 10$ scenarios & \textbf{10.39\%} & 10.57\% & 10.40\% & 11.65\% & 8.11\% & -
 $m = 15$ scenarios & 9.81\% & 10.01\% & \textbf{9.54\%} & 10.45\% & 8.11\% & -0.63 [-1.06, -0.21] \\
 $m = 20$ scenarios & \textbf{8.93\%} & 9.19\% & 8.98\% & 9.76\% & 8.11\% & -0.82 [-1.23, -0.42] \\
 \midrule
-\multicolumn{7}{c}{(c) 3D $k=10$ Mounting Zones, \NHthree Stress, \citet{yi2026pigbarn} Graph-Morse, \& Obstructed Perseus Flag Nerve} \\
-Extension Benchmark & \texttt{GBM-SV-MS} & \texttt{PerseusW(1.0)} & \texttt{Morse-P10} & \texttt{Morse-R0.02/0.05} & \texttt{Perseus-Nerve} & Topological Telemetry \\
+\multicolumn{7}{c}{(c) Exploratory 3D $k=10$ Zones, \NHthree Stress, \citet{yi2026pigbarn} Graph-Morse, \& Synthetic 3D Candidate Partition} \\
+Extension Benchmark & \texttt{GBM-SV-MS} & \texttt{PerseusW(1.0)} & \texttt{Morse-P10} & \texttt{Morse-R0.02/0.05} & \texttt{Perseus-Nerve} & Telemetry / Notes \\
 \midrule
-BeLuVa 3D Overhead (80/20 / LRO / LAO) & 8.12 / 10.46 / 11.75 & 7.92 / 10.60 / \textbf{10.97} & 7.86 / 10.55 / 11.39 & \textbf{7.82} / \textbf{10.16} / 11.59 (R0.02) & -- & N = 404k--811k \\
-BeLuVa 3D 5.7\,m Truss (80/20 / LRO / LAO) & \textbf{7.49} / 10.60 / 11.78 & 7.90 / 10.63 / \textbf{10.53} & 7.52 / \textbf{10.15} / 11.16 & 7.54 / 10.36 / 11.55 (R0.02) & -- & N = 73k--147k \\
-BeLuVa 3D $k=10$ NH$_3$ (Clean / Jit1m / Drop2) & 9.18 / 13.42 / 12.47 & 9.13 / \textbf{12.49} / \textbf{11.84} & \textbf{8.86} / 13.17 / 12.42 & 9.33 / 12.67 / 12.28 (R0.02) & -- & 10 paired splits \\
-Obstructed BeLuVa 3D (80/20 / LRO / LAO) & \textbf{7.04} / 10.50 / \textbf{10.44} & -- & -- & -- & 7.97 / \textbf{10.33} / 15.61 & $\beta_0=1,\beta_1=0; 3\to 1$ disc. \\
-Yi Wind-Tunnel 9 Tasks (LOCO / L2CO) & 6.74 / \textbf{6.67} & -- & 5.60 / 7.05 & \textbf{4.71} / 6.87 (R0.05) & 7.39 / 6.67 (3D) & Plane2 LOCO: 10.45$\to$5.27\% \\
+BeLuVa 3D Overhead (80/20 / LRO / LAO) & 8.12 / 10.46 / 11.75 & 7.92 / 10.60 / \textbf{10.97} & 7.86 / 10.55 / 11.39 & \textbf{7.82} / \textbf{10.16} / 11.59 (R0.02) & -- & N = 404k--811k (CIs span 0) \\
+BeLuVa 3D 5.7\,m Truss (80/20 / LRO / LAO) & \textbf{7.49} / 10.60 / 11.78 & 7.90 / 10.63 / \textbf{10.53} & 7.52 / \textbf{10.15} / 11.16 & 7.54 / 10.36 / 11.55 (R0.02) & -- & N = 73k--147k (CIs span 0) \\
+BeLuVa 3D $k=10$ NH$_3$ (Clean / Jit1m / Drop2) & 9.18 / 13.42 / 12.47 & 9.13 / \textbf{12.49} / \textbf{11.84} & \textbf{8.86} / 13.17 / 12.42 & 9.33 / 12.67 / 12.28 (R0.02) & -- & 10 paired splits (best-col CIs span 0) \\
+Synth. 3D Partition (Unobstr. CFD) & \textbf{7.04} / 10.50 / \textbf{10.44} & -- & -- & -- & 7.97 / 10.33 / 15.61 & Unconstr: 7.48 / \textbf{10.04} / 12.81 \\
+Yi Wind-Tunnel 9 Tasks (LOCO / L2CO) & 6.74 / \textbf{6.67} & -- & 5.60 / 7.05 & \textbf{4.71} / 6.87 (post-hoc R0.05) & 7.39 / 6.67 (3D) & P2: 10.45$\to$5.27; SV 3D: 5.37/5.71 \\
 \bottomrule
 \end{tabular}%
 }

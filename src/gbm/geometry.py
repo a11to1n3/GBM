@@ -69,7 +69,12 @@ def load_beluva_lw(
     npz_dir: Optional[str] = None,
     manifest_path: Optional[str] = None,
 ) -> BarnEnsemble:
-    """Load all usable scenarios for one LW ratio into canonical (S, nx, ny, nz) arrays."""
+    """Load all usable scenarios for one LW ratio into canonical (S, nx, ny, nz) arrays.
+
+    Note: ``zv_union`` infers the single shared physical building-structure roof mask
+    from structural zero-velocity cells once across the fixed barn geometry for a given
+    ``lw`` rather than varying across cross-validation splits.
+    """
     if npz_dir is None:
         npz_dir = os.environ.get("GBM_CFD_NPZ_DIR", os.path.join("data", "cfd_npz"))
     if manifest_path is None:

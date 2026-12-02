@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Practitioner Barn Sensor Placement Workflow (v2.0.2, CPU synthetic demo).
+"""Practitioner Barn Sensor Placement Workflow (v2.1.1, CPU synthetic demo).
 
 Demonstrates the recommended agricultural commissioning workflow for a naturally
 ventilated gable-roof dairy barn (W = 34.2 m, L = 68.4 m, LW = 2) across 12

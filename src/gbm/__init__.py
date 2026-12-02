@@ -1,5 +1,5 @@
 """
-GBM — Spatially Stratified Multi-Scenario Discrete Optimisation (v2.1.0).
+GBM — Spatially Stratified Multi-Scenario Discrete Optimisation (v2.1.1).
 
 Core v2.1 API:
     run_method, solve_bcd, solve_bcd_morse, prune_pools_by_morse, prepare_objective,
@@ -13,7 +13,7 @@ Legacy compatibility wrappers:
     find_optimal_k_points_gbm_2D, find_optimal_k_points_gbm_3D
 """
 
-__version__ = "2.1.0"
+__version__ = "2.1.1"
 
 from .core import find_optimal_k_points_gbm_2D, find_optimal_k_points_gbm_3D  # noqa: F401
 from .covers import (  # noqa: F401

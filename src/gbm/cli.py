@@ -130,9 +130,9 @@ def _load_scenario_matrix(
     interior_col: Optional[str] = None,
     volume_col: Optional[str] = None,
 ) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]:
-    """Load multiple scenario CSVs and stack (S_eff, N) concentrations alongside masks & cell volumes."""
+    """Load multiple scenario CSVs and stack (S_eff, N) concentrations alongside per-scenario masks & cell volumes."""
     coords_ref: Optional[np.ndarray] = None
-    interior_ref: Optional[np.ndarray] = None
+    interior_rows: List[np.ndarray] = []
     vol_ref: Optional[np.ndarray] = None
     per_col_rows: Dict[str, List[np.ndarray]] = {col: [] for col in conc_cols}
 
@@ -148,7 +148,7 @@ def _load_scenario_matrix(
                 raise ValueError(f"Interior mask column '{interior_col}' missing in '{p}'.")
             cur_in = df[interior_col].to_numpy()
             cur_bool = cur_in.astype(bool) if cur_in.dtype == bool else (cur_in.astype(np.float64) > 0.5)
-            interior_ref = cur_bool if interior_ref is None else (interior_ref & cur_bool)
+            interior_rows.append(cur_bool)
         if volume_col is not None:
             if volume_col not in df.columns:
                 raise ValueError(f"Cell volume column '{volume_col}' missing in '{p}'.")
@@ -166,7 +166,8 @@ def _load_scenario_matrix(
 
     assert coords_ref is not None
     blocks = [np.stack(per_col_rows[col], axis=0) for col in conc_cols]
-    return np.vstack(blocks), coords_ref, interior_ref, vol_ref
+    interior_per_sc = np.stack(interior_rows, axis=0) if interior_rows else None
+    return np.vstack(blocks), coords_ref, interior_per_sc, vol_ref
 
 
 def _dropout_rel_mae(C_mat: np.ndarray, mu_vec: np.ndarray, sel: np.ndarray, n_drop: int) -> float:
@@ -272,6 +273,9 @@ def _combine_perseus_scenario_weights(
     n_sc = c_zone_rows.shape[0] // max(int(n_species), 1)
     if float(perseus_alpha) == 0.0:
         return base_weights
+    from .topology import _require_perseus
+
+    _require_perseus()
     w_accum = np.zeros(n_sc, dtype=np.float64)
     for sp_i in range(n_species):
         sl = slice(sp_i * n_sc, (sp_i + 1) * n_sc)
@@ -347,7 +351,7 @@ def _fit_design_layout(
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="gbm",
-        description="Spatially stratified multi-scenario sensor placement CLI (v2.1.0) for ventilated livestock buildings",
+        description="Spatially stratified multi-scenario sensor placement CLI (v2.1.1) for ventilated livestock buildings",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -375,15 +379,15 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_des.add_argument("--zone", default="full", choices=MOUNTING_ZONES)
     p_des.add_argument("--k", type=int, default=10)
     p_des.add_argument("--lw", type=int, default=0, help="Aspect ratio LW (0 = infer from Z/X span)")
-    p_des.add_argument("--eave-y", type=float, default=5.5, help="Gable sidewall eave height (m) for roof/drop bounds")
-    p_des.add_argument("--ridge-y", type=float, default=11.5, help="Gable ridge height (m) for roof/drop bounds")
+    p_des.add_argument("--eave-y", type=float, default=5.5, help="Symmetric centred gable sidewall eave height (m)")
+    p_des.add_argument("--ridge-y", type=float, default=11.5, help="Symmetric centred gable ridge height (m)")
     p_des.add_argument("--min-y", type=float, default=3.0, help="Minimum overhead clearance (m)")
     p_des.add_argument("--alley-half-width", type=float, default=3.5, help="Half-width |X - X_ridge| of feed alley (m)")
     p_des.add_argument("--alley-min-y", type=float, default=4.0, help="Raised feed-alley clearance (m)")
     p_des.add_argument("--truss-spacing", type=float, default=5.7, help="Roof-truss bay spacing along Z (m)")
     p_des.add_argument("--truss-offset", type=float, default=None, help="First truss bay offset from Z_min (m)")
     p_des.add_argument("--truss-tol", type=float, default=0.55, help="Allowed +/- axial offset from truss bay (m)")
-    p_des.add_argument("--interior-col", default=None, help="Optional boolean/0-1 column marking true interior cells")
+    p_des.add_argument("--interior-col", default=None, help="Optional boolean/0-1 column marking true interior cells (per-fold isolated in CV)")
     p_des.add_argument("--volume-col", default=None, help="Optional positive cell-volume column for domain target mean")
     p_des.add_argument(
         "--no-gable-filter",
@@ -393,13 +397,13 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_des.add_argument(
         "--scenario-weights",
         default=None,
-        help="Optional comma-separated positive weights (e.g. wind-rose frequencies) matching --scenarios order",
+        help="Optional comma-separated positive weights matching --scenarios order (applied uniformly via capped integer row replication)",
     )
     p_des.add_argument(
         "--perseus-weights",
         type=float,
         default=0.0,
-        help="Perseus persistence scenario-weighting exponent alpha (0 disables; requires perseus-tda)",
+        help="Perseus persistence scenario-weighting exponent alpha (0 disables; requires perseus-tda; applied via capped integer row replication)",
     )
     p_des.add_argument(
         "--morse-prune-pct",
@@ -453,142 +457,198 @@ def main(argv: Optional[List[str]] = None) -> int:
             sc_weights = None
             scenario_paths = sorted(scenario_paths)
 
-        c_raw, coords_raw, interior_col_mask, vol_weights = _load_scenario_matrix(
-            scenario_paths,
-            coord_cols,
-            conc_cols,
-            interior_col=args.interior_col,
-            volume_col=args.volume_col,
-        )
+        try:
+            if float(args.perseus_weights) != 0.0:
+                from .topology import _require_perseus
 
-        interior_mask, zone_mask, roof_y_raw, x_ridge = _build_zone_mask_and_ceiling(
-            coords_raw,
-            args.dim,
-            args.zone,
-            eave_y=args.eave_y,
-            ridge_y=args.ridge_y,
-            min_y=args.min_y,
-            alley_half_width=args.alley_half_width,
-            alley_min_y=args.alley_min_y,
-            truss_spacing=args.truss_spacing,
-            truss_tol=args.truss_tol,
-            truss_offset=args.truss_offset,
-            interior_col_mask=interior_col_mask,
-            no_gable_filter=args.no_gable_filter,
-        )
+                _require_perseus()
 
-        n_interior = int(interior_mask.sum())
-        n_excluded = int((~interior_mask).sum())
-        if n_interior == 0:
-            raise ValueError("Zero interior points remain after domain masking.")
-        if n_excluded > 0:
-            print(
-                f"[gbm design] excluded {n_excluded} exterior/masked rows outside domain bounds; "
-                f"mu_full computed over {n_interior} interior points.",
-                file=sys.stderr,
+            c_raw, coords_raw, interior_per_sc, vol_weights = _load_scenario_matrix(
+                scenario_paths,
+                coord_cols,
+                conc_cols,
+                interior_col=args.interior_col,
+                volume_col=args.volume_col,
             )
 
-        if vol_weights is not None:
-            w_in = vol_weights[interior_mask]
-            if float(w_in.sum()) <= 0.0:
-                raise ValueError("Sum of interior cell volumes must be > 0.")
-            w_in = w_in / float(w_in.sum())
-            mu_full = (c_raw[:, interior_mask].astype(np.float64) * w_in[None, :]).sum(axis=1, dtype=np.float64)
-        else:
-            mu_full = c_raw[:, interior_mask].mean(axis=1, dtype=np.float64)
+            interior_col_all = np.all(interior_per_sc, axis=0) if interior_per_sc is not None else None
+            interior_mask, zone_mask, roof_y_raw, x_ridge = _build_zone_mask_and_ceiling(
+                coords_raw,
+                args.dim,
+                args.zone,
+                eave_y=args.eave_y,
+                ridge_y=args.ridge_y,
+                min_y=args.min_y,
+                alley_half_width=args.alley_half_width,
+                alley_min_y=args.alley_min_y,
+                truss_spacing=args.truss_spacing,
+                truss_tol=args.truss_tol,
+                truss_offset=args.truss_offset,
+                interior_col_mask=interior_col_all,
+                no_gable_filter=args.no_gable_filter,
+            )
 
-        if int(zone_mask.sum()) < args.k:
-            raise ValueError(f"Zone '{args.zone}' leaves {int(zone_mask.sum())} feasible candidates (< k={args.k}).")
-
-        coords = coords_raw[zone_mask]
-        c_zone = c_raw[:, zone_mask]
-        roof_y = roof_y_raw[zone_mask]
-
-        z_ax = 1 if args.dim == "2D" else 2
-        lw = args.lw if args.lw > 0 else max(1, int(round(np.ptp(coords[:, z_ax]) / max(float(np.ptp(coords[:, 0])), 1e-6))))
-
-        coords_in = coords_raw[interior_mask]
-        c_in = c_raw[:, interior_mask]
-        sc_weights_eff = _combine_perseus_scenario_weights(
-            c_in,
-            coords_in,
-            args.dim,
-            len(conc_cols),
-            sc_weights,
-            args.perseus_weights,
-        )
-        c_fit, mu_fit = _apply_scenario_weights_training(c_zone, mu_full, len(conc_cols), sc_weights_eff)
-        sel, info = _fit_design_layout(
-            args.method,
-            c_fit,
-            mu_fit,  # Always evaluate against true interior domain mean mu_full!
-            coords,
-            k=args.k,
-            dim=args.dim,
-            lw=lw,
-            seed=args.seed,
-            morse_prune_pct=args.morse_prune_pct,
-            morse_reg=args.morse_reg,
-        )
-
-        # Evaluate in-sample error AND Leave-One-Scenario-Out / 10-fold CV error when n_scenarios >= 2
-        n_sc = len(scenario_paths)
-        overall_in = compute_metrics(c_zone, mu_full, sel, gas="other")
-        d1 = _dropout_rel_mae(c_zone, mu_full, sel, 1)
-        d2 = _dropout_rel_mae(c_zone, mu_full, sel, 2)
-
-        loso_overall_str = "N/A (single scenario)"
-        per_species_cv: List[float] = []
-        if n_sc >= 2 and not args.no_cv:
-            folds: List[Tuple[np.ndarray, np.ndarray]] = []
-            if n_sc <= 10:
-                for te_s in range(n_sc):
-                    tr_s = np.array([i for i in range(n_sc) if i != te_s], dtype=np.int32)
-                    folds.append((tr_s, np.array([te_s], dtype=np.int32)))
-            else:
-                edges = np.linspace(0, n_sc, 11, dtype=int)
-                for fi in range(10):
-                    te_s_arr = np.arange(edges[fi], edges[fi + 1], dtype=np.int32)
-                    tr_s_arr = np.concatenate([np.arange(0, edges[fi]), np.arange(edges[fi + 1], n_sc)]).astype(np.int32)
-                    folds.append((tr_s_arr, te_s_arr))
-
-            cv_per_sp_errs: List[List[float]] = [[] for _ in conc_cols]
-            cv_sc_w: List[float] = []
-            for tr_s, te_s in folds:
-                tr_rows = np.array([ci * n_sc + int(s) for ci in range(len(conc_cols)) for s in tr_s], dtype=np.int32)
-                w_tr = sc_weights[tr_s] if sc_weights is not None else None
-                w_tr_eff = _combine_perseus_scenario_weights(
-                    c_in[tr_rows],
-                    coords_in,
-                    args.dim,
-                    len(conc_cols),
-                    w_tr,
-                    args.perseus_weights,
+            n_interior = int(interior_mask.sum())
+            n_excluded = int((~interior_mask).sum())
+            if n_interior == 0:
+                raise ValueError("Zero interior points remain after domain masking.")
+            if n_excluded > 0:
+                print(
+                    f"[gbm design] excluded {n_excluded} exterior/masked rows outside domain bounds; "
+                    f"mu_full computed over {n_interior} interior points.",
+                    file=sys.stderr,
                 )
-                c_f_tr, mu_f_tr = _apply_scenario_weights_training(c_zone[tr_rows], mu_full[tr_rows], len(conc_cols), w_tr_eff)
-                sel_cv, _ = _fit_design_layout(
-                    args.method,
-                    c_f_tr,
-                    mu_f_tr,
-                    coords,
-                    k=args.k,
-                    dim=args.dim,
-                    lw=lw,
-                    seed=args.seed,
-                    morse_prune_pct=args.morse_prune_pct,
-                    morse_reg=args.morse_reg,
-                )
-                for s in te_s:
-                    cv_sc_w.append(float(sc_weights[int(s)]) if sc_weights is not None else 1.0)
-                for ci in range(len(conc_cols)):
-                    te_rows = np.array([ci * n_sc + int(s) for s in te_s], dtype=np.int32)
-                    preds = c_zone[te_rows][:, sel_cv].mean(axis=1, dtype=np.float64)
-                    errs = np.abs(preds - mu_full[te_rows]) / np.maximum(np.abs(mu_full[te_rows]), 1e-30) * 100.0
-                    cv_per_sp_errs[ci].extend([float(v) for v in errs])
-            w_arr = np.asarray(cv_sc_w, dtype=np.float64)
-            w_arr /= w_arr.sum()
-            per_species_cv = [float(np.sum(w_arr * np.asarray(lst))) for lst in cv_per_sp_errs]
-            loso_overall_str = f"{float(np.mean(per_species_cv)):.2f}%"
+
+            def _domain_mu(c_rows: np.ndarray, in_mask: np.ndarray) -> np.ndarray:
+                if vol_weights is not None:
+                    w_in = vol_weights[in_mask]
+                    if float(w_in.sum()) <= 0.0:
+                        raise ValueError("Sum of interior cell volumes must be > 0.")
+                    w_in = w_in / float(w_in.sum())
+                    return (c_rows[:, in_mask].astype(np.float64) * w_in[None, :]).sum(axis=1, dtype=np.float64)
+                return c_rows[:, in_mask].mean(axis=1, dtype=np.float64)
+
+            mu_full = _domain_mu(c_raw, interior_mask)
+
+            if int(zone_mask.sum()) < args.k:
+                raise ValueError(f"Zone '{args.zone}' leaves {int(zone_mask.sum())} feasible candidates (< k={args.k}).")
+
+            coords = coords_raw[zone_mask]
+            c_zone = c_raw[:, zone_mask]
+            roof_y = roof_y_raw[zone_mask]
+
+            z_ax = 1 if args.dim == "2D" else 2
+            lw = args.lw if args.lw > 0 else max(1, int(round(np.ptp(coords[:, z_ax]) / max(float(np.ptp(coords[:, 0])), 1e-6))))
+
+            coords_in = coords_raw[interior_mask]
+            c_in = c_raw[:, interior_mask]
+            sc_weights_eff = _combine_perseus_scenario_weights(
+                c_in,
+                coords_in,
+                args.dim,
+                len(conc_cols),
+                sc_weights,
+                args.perseus_weights,
+            )
+            c_fit, mu_fit = _apply_scenario_weights_training(c_zone, mu_full, len(conc_cols), sc_weights_eff)
+            sel, info = _fit_design_layout(
+                args.method,
+                c_fit,
+                mu_fit,  # Always evaluate against true interior domain mean mu_full!
+                coords,
+                k=args.k,
+                dim=args.dim,
+                lw=lw,
+                seed=args.seed,
+                morse_prune_pct=args.morse_prune_pct,
+                morse_reg=args.morse_reg,
+            )
+
+            # Evaluate in-sample error AND Leave-One-Scenario-Out / 10-fold CV error when n_scenarios >= 2
+            n_sc = len(scenario_paths)
+            overall_in = compute_metrics(c_zone, mu_full, sel, gas="other")
+            d1 = _dropout_rel_mae(c_zone, mu_full, sel, 1)
+            d2 = _dropout_rel_mae(c_zone, mu_full, sel, 2)
+
+            loso_overall_str = "N/A (single scenario)" if n_sc < 2 else "N/A (CV disabled)"
+            per_species_cv: List[float] = []
+            if n_sc >= 2 and not args.no_cv:
+                folds: List[Tuple[np.ndarray, np.ndarray]] = []
+                if n_sc <= 10:
+                    for te_s in range(n_sc):
+                        tr_s = np.array([i for i in range(n_sc) if i != te_s], dtype=np.int32)
+                        folds.append((tr_s, np.array([te_s], dtype=np.int32)))
+                else:
+                    edges = np.linspace(0, n_sc, 11, dtype=int)
+                    for fi in range(10):
+                        te_s_arr = np.arange(edges[fi], edges[fi + 1], dtype=np.int32)
+                        tr_s_arr = np.concatenate([np.arange(0, edges[fi]), np.arange(edges[fi + 1], n_sc)]).astype(np.int32)
+                        folds.append((tr_s_arr, te_s_arr))
+
+                cv_per_sp_errs: List[List[float]] = [[] for _ in conc_cols]
+                cv_sc_w: List[float] = []
+                for tr_s, te_s in folds:
+                    tr_rows = np.array([ci * n_sc + int(s) for ci in range(len(conc_cols)) for s in tr_s], dtype=np.int32)
+                    in_col_tr = np.all(interior_per_sc[tr_s], axis=0) if interior_per_sc is not None else None
+                    in_mask_tr, zone_mask_tr, _, _ = _build_zone_mask_and_ceiling(
+                        coords_raw,
+                        args.dim,
+                        args.zone,
+                        eave_y=args.eave_y,
+                        ridge_y=args.ridge_y,
+                        min_y=args.min_y,
+                        alley_half_width=args.alley_half_width,
+                        alley_min_y=args.alley_min_y,
+                        truss_spacing=args.truss_spacing,
+                        truss_tol=args.truss_tol,
+                        truss_offset=args.truss_offset,
+                        interior_col_mask=in_col_tr,
+                        no_gable_filter=args.no_gable_filter,
+                    )
+                    if int(zone_mask_tr.sum()) < args.k:
+                        raise ValueError(f"Training fold leaves {int(zone_mask_tr.sum())} feasible candidates (< k={args.k}).")
+                    coords_tr = coords_raw[zone_mask_tr]
+                    coords_in_tr = coords_raw[in_mask_tr]
+                    c_in_tr = c_raw[tr_rows][:, in_mask_tr]
+                    c_zone_tr = c_raw[tr_rows][:, zone_mask_tr]
+                    mu_tr_fold = _domain_mu(c_raw[tr_rows], in_mask_tr)
+                    lw_tr = args.lw if args.lw > 0 else max(1, int(round(np.ptp(coords_tr[:, z_ax]) / max(float(np.ptp(coords_tr[:, 0])), 1e-6))))
+
+                    w_tr = sc_weights[tr_s] if sc_weights is not None else None
+                    w_tr_eff = _combine_perseus_scenario_weights(
+                        c_in_tr,
+                        coords_in_tr,
+                        args.dim,
+                        len(conc_cols),
+                        w_tr,
+                        args.perseus_weights,
+                    )
+                    c_f_tr, mu_f_tr = _apply_scenario_weights_training(c_zone_tr, mu_tr_fold, len(conc_cols), w_tr_eff)
+                    sel_cv, _ = _fit_design_layout(
+                        args.method,
+                        c_f_tr,
+                        mu_f_tr,
+                        coords_tr,
+                        k=args.k,
+                        dim=args.dim,
+                        lw=lw_tr,
+                        seed=args.seed,
+                        morse_prune_pct=args.morse_prune_pct,
+                        morse_reg=args.morse_reg,
+                    )
+                    raw_sel_cv = np.flatnonzero(zone_mask_tr)[sel_cv]
+                    for s in te_s:
+                        cv_sc_w.append(float(sc_weights[int(s)]) if sc_weights is not None else 1.0)
+                    for ci in range(len(conc_cols)):
+                        for s in te_s:
+                            te_row = ci * n_sc + int(s)
+                            in_col_s = interior_per_sc[int(s)] if interior_per_sc is not None else None
+                            in_mask_s, _, _, _ = _build_zone_mask_and_ceiling(
+                                coords_raw,
+                                args.dim,
+                                args.zone,
+                                eave_y=args.eave_y,
+                                ridge_y=args.ridge_y,
+                                min_y=args.min_y,
+                                alley_half_width=args.alley_half_width,
+                                alley_min_y=args.alley_min_y,
+                                truss_spacing=args.truss_spacing,
+                                truss_tol=args.truss_tol,
+                                truss_offset=args.truss_offset,
+                                interior_col_mask=in_col_s,
+                                no_gable_filter=args.no_gable_filter,
+                            )
+                            mu_te_s = float(_domain_mu(c_raw[te_row : te_row + 1], in_mask_s)[0])
+                            pred_s = float(c_raw[te_row, raw_sel_cv].mean(dtype=np.float64))
+                            err_s = abs(pred_s - mu_te_s) / max(abs(mu_te_s), 1e-30) * 100.0
+                            cv_per_sp_errs[ci].append(err_s)
+                w_arr = np.asarray(cv_sc_w, dtype=np.float64)
+                w_arr /= w_arr.sum()
+                per_species_cv = [float(np.sum(w_arr * np.asarray(lst))) for lst in cv_per_sp_errs]
+                loso_overall_str = f"{float(np.mean(per_species_cv)):.2f}%"
+        except ImportError as exc:
+            print(f"[gbm design] error: {exc}", file=sys.stderr)
+            return 2
 
         print(
             f"method={args.method} zone={args.zone} k={args.k} n_scenarios={n_sc} interior={n_interior} feasible={len(coords)} "

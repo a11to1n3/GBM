@@ -1,8 +1,8 @@
-# GBM Examples (v2.0.2)
+# GBM Examples (v2.1.1)
 
 Runnable scripts and legacy notebooks demonstrating **GBM (Spatially Stratified Multi-Scenario Discrete Optimisation)** on synthetic barn fields. No external CFD archives or GPUs are required.
 
-## Recommended v2.0.2 Practitioner Entry Points
+## Recommended v2.1.1 Practitioner Entry Points
 
 - **`barn_sensor_placement_workflow.py`** — End-to-end agricultural commissioning demo across 12 wind/ventilation scenarios on a 3D gable-roof barn (`5.7 m` roof trusses + `4.0 m` feed-alley clearance, true interior masking, joint `CO2+NH3` optimisation, held-out CV, 2-sensor dropout resilience, drop-tube lengths, and manifold tubing estimate).
 - **`gbm design` CLI** — Run directly on multi-scenario CSV exports:
@@ -23,7 +23,7 @@ python examples/quickstart.py
 
 ## Legacy v0.1 Compatibility Notebooks (8 total)
 
-The notebooks below exercise the legacy single-field `find_optimal_k_points_gbm_2D` / `3D` compatibility wrappers kept in `src/gbm/core/` alongside an optional `torch` + `jupyter` install; for full v2.0.2 paper benchmarks, see [`docs/reproducibility.md`](../docs/reproducibility.md).
+The notebooks below exercise the legacy single-field `find_optimal_k_points_gbm_2D` / `3D` compatibility wrappers kept in `src/gbm/core/` alongside an optional `torch` + `jupyter` install; for full v2.1.1 paper benchmarks, see [`docs/reproducibility.md`](../docs/reproducibility.md).
 
 | Notebook | Purpose |
 |----------|---------|

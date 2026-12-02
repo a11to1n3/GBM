@@ -566,11 +566,15 @@ def _dsu_h0_prominence(
     essential_mode: str = "inf",
     aggregation: str = "creator",
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Run Elder-rule 0D persistent homology prominence over arbitrary adjacency.
+    """Run simultaneous level-set Elder-rule 0D persistence prominence over adjacency.
 
-    ``aggregation="creator"`` assigns each finite death prominence ``gu - birth[r]``
+    Processes all vertices sharing the same filtration level ``h`` simultaneously so
+    multi-way saddles and equal-height plateaus yield reflection-invariant basin
+    prominences and identical finite bars.
+
+    ``aggregation="creator"`` assigns each finite death prominence ``h - birth[r]``
     to the critical creator vertex ``comp_creator[r]``. ``aggregation="basin"``
-    accumulates depth ``gu - g[x]`` across every vertex inside dying island ``r``,
+    accumulates depth ``h - g[x]`` across every vertex inside dying island ``r``,
     matching hierarchical Discrete Morse basin prominence.
     """
     n = vals_1d.size
@@ -604,76 +608,101 @@ def _dsu_h0_prominence(
             x = parent[x]
         return x
 
-    for u in sorted_nodes:
-        gu = g_list[u]
-        parent[u] = u
-        comp_size[u] = 1
-        comp_creator[u] = u
-        comp_birth[u] = gu
-
-        roots: List[int] = []
-        seen_roots: set[int] = set()
-        for v in neighbor_fn(u):
-            if parent[v] != -1:
-                rv = find(v)
-                if rv not in seen_roots:
-                    seen_roots.add(rv)
-                    roots.append(rv)
-
-        if not roots:
-            continue
-
-        # Elder rule: oldest component (smallest birth, tie-break smallest creator)
-        r0 = min(roots, key=lambda r: (comp_birth[r], comp_creator[r]))
+    def _kill_and_union_cluster(cluster_roots: List[int], h: float) -> None:
+        if len(cluster_roots) <= 1:
+            return
+        r0 = min(cluster_roots, key=lambda r: (comp_birth[r], comp_creator[r]))
         surv_birth = comp_birth[r0]
         surv_creator = comp_creator[r0]
-
-        # Kill all younger components merged at filtration level gu
         cur_root = r0
-        for r in roots:
-            if r != r0:
-                death = gu - comp_birth[r]
-                if death > 0.0:
-                    bars.append((comp_birth[r], gu))
-                    if track_members and comp_members is not None:
-                        for mx in comp_members[r]:
-                            p_mx = gu - g_list[mx]
-                            if p_mx > 0.0:
-                                prom[mx] += p_mx
-                    else:
-                        prom[comp_creator[r]] = death
-                if comp_size[cur_root] < comp_size[r]:
-                    if track_members and comp_members is not None:
-                        comp_members[r].extend(comp_members[cur_root])
-                        comp_members[cur_root] = []
-                    parent[cur_root] = r
-                    comp_size[r] += comp_size[cur_root]
-                    cur_root = r
+        for r in cluster_roots:
+            if r == r0:
+                continue
+            death = h - comp_birth[r]
+            if death > 0.0:
+                bars.append((comp_birth[r], h))
+                if track_members and comp_members is not None:
+                    for mx in comp_members[r]:
+                        p_mx = h - g_list[mx]
+                        if p_mx > 0.0:
+                            prom[mx] += p_mx
                 else:
-                    if track_members and comp_members is not None:
-                        comp_members[cur_root].extend(comp_members[r])
-                        comp_members[r] = []
-                    parent[r] = cur_root
-                    comp_size[cur_root] += comp_size[r]
-                comp_birth[cur_root] = surv_birth
-                comp_creator[cur_root] = surv_creator
+                    prom[comp_creator[r]] = death
+            if comp_size[cur_root] < comp_size[r]:
+                if track_members and comp_members is not None:
+                    comp_members[r].extend(comp_members[cur_root])
+                    comp_members[cur_root] = []
+                parent[cur_root] = r
+                comp_size[r] += comp_size[cur_root]
+                cur_root = r
+            else:
+                if track_members and comp_members is not None:
+                    comp_members[cur_root].extend(comp_members[r])
+                    comp_members[r] = []
+                parent[r] = cur_root
+                comp_size[cur_root] += comp_size[r]
+            comp_birth[cur_root] = surv_birth
+            comp_creator[cur_root] = surv_creator
 
-        # Attach current cell u into the surviving component
-        if comp_size[cur_root] < comp_size[u]:
-            if track_members and comp_members is not None:
-                comp_members[u].extend(comp_members[cur_root])
-                comp_members[cur_root] = []
-            parent[cur_root] = u
-            comp_size[u] += comp_size[cur_root]
-            cur_root = u
+    m_nodes = len(sorted_nodes)
+    pos = 0
+    while pos < m_nodes:
+        h = g_list[sorted_nodes[pos]]
+        end = pos + 1
+        while end < m_nodes and g_list[sorted_nodes[end]] == h:
+            end += 1
+
+        if end - pos == 1:
+            u = sorted_nodes[pos]
+            parent[u] = u
+            comp_size[u] = 1
+            comp_creator[u] = u
+            comp_birth[u] = h
+
+            roots: List[int] = [u]
+            seen_roots: set[int] = {u}
+            for v in neighbor_fn(u):
+                if parent[v] != -1:
+                    rv = find(v)
+                    if rv not in seen_roots:
+                        seen_roots.add(rv)
+                        roots.append(rv)
+            _kill_and_union_cluster(roots, h)
         else:
-            if track_members and comp_members is not None:
-                comp_members[cur_root].extend(comp_members[u])
-                comp_members[u] = []
-            parent[u] = cur_root
-            comp_size[cur_root] += comp_size[u]
-        comp_birth[cur_root] = surv_birth
-        comp_creator[cur_root] = surv_creator
+            batch = sorted_nodes[pos:end]
+            for u in batch:
+                parent[u] = u
+                comp_size[u] = 1
+                comp_creator[u] = u
+                comp_birth[u] = h
+
+            aux_p: Dict[int, int] = {u: u for u in batch}
+
+            def aux_find(x: int) -> int:
+                while aux_p[x] != x:
+                    aux_p[x] = aux_p[aux_p[x]]
+                    x = aux_p[x]
+                return x
+
+            for u in batch:
+                for v in neighbor_fn(u):
+                    if parent[v] != -1:
+                        rv = find(v)
+                        if rv not in aux_p:
+                            aux_p[rv] = rv
+                        au = aux_find(u)
+                        av = aux_find(rv)
+                        if au != av:
+                            aux_p[av] = au
+
+            clusters: Dict[int, List[int]] = {}
+            for node in aux_p:
+                cid = aux_find(node)
+                clusters.setdefault(cid, []).append(node)
+            for cluster_roots in clusters.values():
+                _kill_and_union_cluster(cluster_roots, h)
+
+        pos = end
 
     span = float(g_list[sorted_nodes[-1]] - g_list[sorted_nodes[0]])
     ess_val = np.inf if essential_mode == "inf" else span
@@ -777,17 +806,17 @@ def compute_cubical_morse_prominence(
     essential_mode: str = "inf",
     aggregation: str = "creator",
 ) -> Tuple[np.ndarray, np.ndarray]:
-    """Compute Chebyshev-1 T-construction 0D Discrete Morse prominence & bars.
+    """Compute Chebyshev-1 V-construction 0D Discrete Morse prominence & bars.
 
     Parameters
     ----------
     field:
-        1D, 2D, or 3D scalar field (NaN/Inf entries mark exterior cells).
+        1D, 2D, or 3D scalar field of top-cell values (NaN/Inf mark exterior cells).
     sign:
         ``+1`` tracks sublevel minima prominence; ``-1`` tracks superlevel maxima prominence.
     lib_path:
         Optional path to compiled C++ ``libmorse_h0.so`` (used when ``aggregation='basin'``
-        and ``field.ndim in (2, 3)``; falls back to pure NumPy Chebyshev-1 DSU otherwise).
+        and ``field.ndim in (1, 2, 3)``; falls back to pure NumPy Chebyshev-1 DSU otherwise).
     essential_mode:
         ``"inf"`` assigns ``np.inf`` prominence to surviving global component extrema
         (when ``aggregation='creator'``) and appends essential intervals to ``bars``;
@@ -813,22 +842,17 @@ def compute_cubical_morse_prominence(
     if not np.any(fin_mask):
         raise ValueError("Field contains no finite values")
 
-    fin_vals = flat[fin_mask]
-    lo = float(np.min(fin_vals))
-    hi = float(np.max(fin_vals))
-    span = hi - lo
-
     lib = _load_morse_so(lib_path=lib_path)
-    if lib is not None and arr.ndim in (2, 3) and aggregation == "basin" and span > 0.0:
-        arr_u = np.where(fin_mask, (flat - lo) / span, np.nan)
+    if lib is not None and arr.ndim in (1, 2, 3) and aggregation == "basin":
+        arr_raw = np.ascontiguousarray(np.where(fin_mask, flat, np.nan), dtype=np.float64)
         dims_arr = np.array(arr.shape, dtype=np.int32)
         out_prom = np.zeros(flat.size, dtype=np.float64)
-        max_bars = int(np.sum(fin_mask))
+        max_bars = 2 * int(np.sum(fin_mask)) + 8
         out_b = np.empty(max_bars, dtype=np.float64)
         out_d = np.empty(max_bars, dtype=np.float64)
         nb = int(
             lib.compute_cubical_h0_prominence(
-                arr_u.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
+                arr_raw.ctypes.data_as(ctypes.POINTER(ctypes.c_double)),
                 ctypes.c_int(arr.ndim),
                 dims_arr.ctypes.data_as(ctypes.POINTER(ctypes.c_int)),
                 ctypes.c_int(sign),
@@ -839,16 +863,8 @@ def compute_cubical_morse_prominence(
             )
         )
         if nb >= 0:
-            shift = float(sign) * lo
-            bar_rows = (
-                [[shift + float(out_b[i]) * span, shift + float(out_d[i]) * span] for i in range(nb)]
-                if nb > 0
-                else []
-            )
-            g_min = lo if sign == 1 else -hi
-            bar_rows.append([float(g_min), float(np.inf)])
-            bars = np.array(sorted(bar_rows), dtype=np.float64)
-            out_prom *= span
+            bar_rows = [[float(out_b[i]), float(out_d[i])] for i in range(nb)] if nb > 0 else []
+            bars = np.array(sorted(bar_rows), dtype=np.float64) if bar_rows else np.empty((0, 2), dtype=np.float64)
             out_prom[~fin_mask] = np.nan
             return out_prom.reshape(arr.shape), bars
 

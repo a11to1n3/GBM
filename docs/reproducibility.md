@@ -1,4 +1,4 @@
-# Reproducibility Guide (`gbm` v2.1.0)
+# Reproducibility Guide (`gbm` v2.1.1)
 
 ## 1. Datasets
 
@@ -26,7 +26,7 @@ pip install -e ".[gpu,tda,plotting,dev]"
 g++ -O3 -std=c++17 -shared -fPIC experiments/v2/morse_h0_accel.cpp -o /tmp/libmorse_h0.so
 export GBM_MORSE_SO=/tmp/libmorse_h0.so
 
-# 1. CPU Unit Tests (22 synthetic checks, no raw CFD or perseus-tda required)
+# 1. CPU Unit Tests (25 synthetic checks, no raw CFD or perseus-tda required)
 PYTHONPATH=src pytest -v tests/test_gbm_v2.py
 
 # 2. Synthetic Quickstart & Barn Commissioning Workflow

@@ -340,17 +340,21 @@ def solve_bcd(
         )
 
     best_sel = None
-    best_loss = float("inf")
+    best_loss_64 = float("inf")
     best_sweeps = 0
     best_hit_cap = False
-    scale_floor = max(float(np.mean(np.abs(target))) * 1e-12, 1e-30)
+    tgt64 = np.asarray(target, dtype=np.float64)
+    scale_floor = max(float(np.mean(np.abs(tgt64))) * 1e-12, 1e-30)
+
+    def _loss64(sel_idx: np.ndarray) -> float:
+        return float(np.abs(M[:, sel_idx].astype(np.float64).mean(axis=1) - tgt64).mean())
 
     if use_gpu and M_T_gpu is not None and target_gpu is not None and gpu_pools is not None:
         for st in starts:
             sel = st.copy()
             sel_t = torch.as_tensor(sel, dtype=torch.int64, device="cuda")
             cur_sum_gpu = M_T_gpu[sel_t].sum(dim=0)
-            cur_loss = float(torch.abs(cur_sum_gpu / float(k) - target_gpu).mean().item())
+            cur_loss_64 = _loss64(sel)
             sweeps = 0
             hit_cap = False
             for sw in range(max_sweeps):
@@ -360,22 +364,31 @@ def solve_bcd(
                     old_idx = int(sel[r])
                     rem_sum_gpu = cur_sum_gpu - M_T_gpu[old_idx]
                     rem_diff_gpu = rem_sum_gpu - float(k) * target_gpu
+                    old_scan_loss = float(torch.abs(M_T_gpu[old_idx] + rem_diff_gpu).mean().item()) / float(k)
                     occ_list = [int(sel[j]) for j in range(k) if j != r]
                     occ_t = torch.tensor(occ_list, dtype=torch.int64, device="cuda") if occ_list else None
                     cand_idx, cand_sum_err = _best_in_pool_gpu(M_T_gpu, rem_diff_gpu, gpu_pools[r], occ_t)
                     cand_loss = cand_sum_err / float(k)
-                    tol = 1e-7 * max(cur_loss, scale_floor)
-                    if cand_idx >= 0 and cand_idx != old_idx and cand_loss < cur_loss - tol:
-                        sel[r] = cand_idx
-                        cur_sum_gpu = rem_sum_gpu + M_T_gpu[cand_idx]
-                        cur_loss = cand_loss
-                        changed = True
+                    if cand_idx >= 0 and cand_idx != old_idx:
+                        cand_sel = sel.copy()
+                        cand_sel[r] = cand_idx
+                        cand_loss_64 = _loss64(cand_sel)
+                        tol_scan = 1e-7 * max(old_scan_loss, scale_floor)
+                        tol_64 = 1e-7 * max(cur_loss_64, scale_floor)
+                        if cand_loss_64 < cur_loss_64 and (
+                            cand_loss < old_scan_loss - tol_scan or cand_loss_64 < cur_loss_64 - tol_64
+                        ):
+                            sel[r] = cand_idx
+                            cur_loss_64 = cand_loss_64
+                            sel_t = torch.as_tensor(sel, dtype=torch.int64, device="cuda")
+                            cur_sum_gpu = M_T_gpu[sel_t].sum(dim=0)
+                            changed = True
                 if not changed:
                     break
             else:
                 hit_cap = True
-            if cur_loss < best_loss:
-                best_loss = cur_loss
+            if cur_loss_64 < best_loss_64:
+                best_loss_64 = cur_loss_64
                 best_sel = sel
                 best_sweeps = sweeps
                 best_hit_cap = hit_cap
@@ -383,7 +396,7 @@ def solve_bcd(
         for st in starts:
             sel = st.copy()
             cur_sum = M_T[sel].sum(axis=0)
-            cur_loss = float(np.abs(cur_sum / float(k) - target).mean())
+            cur_loss_64 = _loss64(sel)
             sweeps = 0
             hit_cap = False
             for sw in range(max_sweeps):
@@ -393,30 +406,35 @@ def solve_bcd(
                     old_idx = int(sel[r])
                     rem_sum = cur_sum - M_T[old_idx]
                     rem_diff = rem_sum - float(k) * target
+                    old_scan_loss = float(np.abs(M_T[old_idx] + rem_diff).mean()) / float(k)
                     occ = {int(sel[j]) for j in range(k) if j != r}
                     cand_idx, cand_sum_err = _best_in_pool_cpu(M_T, rem_diff, pools[r], occ)
                     cand_loss = cand_sum_err / float(k)
-                    tol = 1e-7 * max(cur_loss, scale_floor)
-                    if cand_idx >= 0 and cand_idx != old_idx and cand_loss < cur_loss - tol:
-                        sel[r] = cand_idx
-                        cur_sum = rem_sum + M_T[cand_idx]
-                        cur_loss = cand_loss
-                        changed = True
+                    if cand_idx >= 0 and cand_idx != old_idx:
+                        cand_sel = sel.copy()
+                        cand_sel[r] = cand_idx
+                        cand_loss_64 = _loss64(cand_sel)
+                        tol_scan = 1e-7 * max(old_scan_loss, scale_floor)
+                        tol_64 = 1e-7 * max(cur_loss_64, scale_floor)
+                        if cand_loss_64 < cur_loss_64 and (
+                            cand_loss < old_scan_loss - tol_scan or cand_loss_64 < cur_loss_64 - tol_64
+                        ):
+                            sel[r] = cand_idx
+                            cur_loss_64 = cand_loss_64
+                            cur_sum = M_T[sel].sum(axis=0)
+                            changed = True
                 if not changed:
                     break
             else:
                 hit_cap = True
-            if cur_loss < best_loss:
-                best_loss = cur_loss
+            if cur_loss_64 < best_loss_64:
+                best_loss_64 = cur_loss_64
                 best_sel = sel
                 best_sweeps = sweeps
                 best_hit_cap = hit_cap
 
-    exact_loss = float(
-        np.abs(M[:, best_sel].astype(np.float64).mean(axis=1) - target.astype(np.float64)).mean()
-    )
     return best_sel, {
-        "train_loss": exact_loss,
+        "train_loss": best_loss_64,
         "n_sweeps": best_sweeps,
         "hit_cap": int(best_hit_cap),
         "tol_rel": 1e-7,
@@ -577,13 +595,19 @@ def solve_bcd_morse(
 
     pen64 = (lam / float(k)) * tau
     pen32 = pen64.astype(np.float32)
-    scale_floor = max(float(np.mean(np.abs(target))) * 1e-12, 1e-30)
+    tgt64 = np.asarray(target, dtype=np.float64)
+    scale_floor = max(float(np.mean(np.abs(tgt64))) * 1e-12, 1e-30)
     use_gpu = (not force_cpu) and _HAS_CUDA and (N >= _GPU_MIN_N)
 
     if M_T is None:
         M_T = _as_MT(M)
 
-    cand_winners: List[Tuple[np.ndarray, int, bool]] = []
+    def _morse_loss64(sel_idx: np.ndarray) -> Tuple[float, float, float]:
+        d_loss = float(np.abs(M[:, sel_idx].astype(np.float64).mean(axis=1) - tgt64).mean())
+        p_loss = float(pen64[sel_idx].sum())
+        return d_loss + p_loss, d_loss, p_loss
+
+    cand_winners: List[Tuple[np.ndarray, int, bool, float, float, float]] = []
     if use_gpu:
         if M_T_gpu is None:
             M_T_gpu = torch.as_tensor(M_T, dtype=torch.float32, device="cuda")
@@ -611,8 +635,7 @@ def solve_bcd_morse(
             sel = st.copy()
             sel_t = torch.as_tensor(sel, dtype=torch.int64, device="cuda")
             cur_sum_gpu = M_T_gpu[sel_t].sum(dim=0)
-            cur_pen = float(pen64[sel].sum())
-            cur_loss = float(torch.abs(cur_sum_gpu / float(k) - target_gpu).mean().item()) + cur_pen
+            cur_loss_64, cur_d_64, cur_p_64 = _morse_loss64(sel)
             sweeps = 0
             hit_cap = False
             for sw in range(max_sweeps):
@@ -623,23 +646,36 @@ def solve_bcd_morse(
                     rem_sum_gpu = cur_sum_gpu - M_T_gpu[old_idx]
                     rem_diff_gpu = rem_sum_gpu - float(k) * target_gpu
                     rem_pen = float(pen64[sel].sum() - pen64[old_idx])
+                    old_scan_loss = (
+                        float(torch.abs(M_T_gpu[old_idx] + rem_diff_gpu).mean().item()) / float(k)
+                        + float(pen_gpu[old_idx].item())
+                        + rem_pen
+                    )
                     occ_list = [int(sel[j]) for j in range(k) if j != r]
                     occ_t = torch.tensor(occ_list, dtype=torch.int64, device="cuda") if occ_list else None
                     cand_idx, cand_score = _best_in_pool_morse_gpu(
                         M_T_gpu, rem_diff_gpu, gpu_pools[r], occ_t, pen_gpu, k
                     )
                     cand_loss = cand_score + rem_pen
-                    tol = 1e-7 * max(cur_loss, scale_floor)
-                    if cand_idx >= 0 and cand_idx != old_idx and cand_loss < cur_loss - tol:
-                        sel[r] = cand_idx
-                        cur_sum_gpu = rem_sum_gpu + M_T_gpu[cand_idx]
-                        cur_loss = cand_loss
-                        changed = True
+                    if cand_idx >= 0 and cand_idx != old_idx:
+                        cand_sel = sel.copy()
+                        cand_sel[r] = cand_idx
+                        cand_tot_64, cand_d_64, cand_p_64 = _morse_loss64(cand_sel)
+                        tol_scan = 1e-7 * max(old_scan_loss, scale_floor)
+                        tol_64 = 1e-7 * max(cur_loss_64, scale_floor)
+                        if cand_tot_64 < cur_loss_64 and (
+                            cand_loss < old_scan_loss - tol_scan or cand_tot_64 < cur_loss_64 - tol_64
+                        ):
+                            sel[r] = cand_idx
+                            cur_loss_64, cur_d_64, cur_p_64 = cand_tot_64, cand_d_64, cand_p_64
+                            sel_t = torch.as_tensor(sel, dtype=torch.int64, device="cuda")
+                            cur_sum_gpu = M_T_gpu[sel_t].sum(dim=0)
+                            changed = True
                 if not changed:
                     break
             else:
                 hit_cap = True
-            cand_winners.append((sel, sweeps, hit_cap))
+            cand_winners.append((sel, sweeps, hit_cap, cur_loss_64, cur_d_64, cur_p_64))
     else:
         if init_override is not None:
             starts = [_repair_distinct_start(pools, st, N) for st in init_override]
@@ -655,8 +691,7 @@ def solve_bcd_morse(
         for st in starts:
             sel = st.copy()
             cur_sum = M_T[sel].sum(axis=0)
-            cur_pen = float(pen64[sel].sum())
-            cur_loss = float(np.abs(cur_sum / float(k) - target).mean()) + cur_pen
+            cur_loss_64, cur_d_64, cur_p_64 = _morse_loss64(sel)
             sweeps = 0
             hit_cap = False
             for sw in range(max_sweeps):
@@ -667,37 +702,43 @@ def solve_bcd_morse(
                     rem_sum = cur_sum - M_T[old_idx]
                     rem_diff = rem_sum - float(k) * target
                     rem_pen = float(pen64[sel].sum() - pen64[old_idx])
+                    old_scan_loss = (
+                        float(np.abs(M_T[old_idx] + rem_diff).mean()) / float(k)
+                        + float(pen32[old_idx])
+                        + rem_pen
+                    )
                     occ = {int(sel[j]) for j in range(k) if j != r}
                     cand_idx, cand_score = _best_in_pool_morse_cpu(
                         M_T, rem_diff, pools[r], occ, pen32, k
                     )
                     cand_loss = cand_score + rem_pen
-                    tol = 1e-7 * max(cur_loss, scale_floor)
-                    if cand_idx >= 0 and cand_idx != old_idx and cand_loss < cur_loss - tol:
-                        sel[r] = cand_idx
-                        cur_sum = rem_sum + M_T[cand_idx]
-                        cur_loss = cand_loss
-                        changed = True
+                    if cand_idx >= 0 and cand_idx != old_idx:
+                        cand_sel = sel.copy()
+                        cand_sel[r] = cand_idx
+                        cand_tot_64, cand_d_64, cand_p_64 = _morse_loss64(cand_sel)
+                        tol_scan = 1e-7 * max(old_scan_loss, scale_floor)
+                        tol_64 = 1e-7 * max(cur_loss_64, scale_floor)
+                        if cand_tot_64 < cur_loss_64 and (
+                            cand_loss < old_scan_loss - tol_scan or cand_tot_64 < cur_loss_64 - tol_64
+                        ):
+                            sel[r] = cand_idx
+                            cur_loss_64, cur_d_64, cur_p_64 = cand_tot_64, cand_d_64, cand_p_64
+                            cur_sum = M_T[sel].sum(axis=0)
+                            changed = True
                 if not changed:
                     break
             else:
                 hit_cap = True
-            cand_winners.append((sel, sweeps, hit_cap))
+            cand_winners.append((sel, sweeps, hit_cap, cur_loss_64, cur_d_64, cur_p_64))
 
-    # Select winning start using exact float64 penalized loss
-    M64 = M.astype(np.float64)
-    tgt64 = target.astype(np.float64)
     best_sel = cand_winners[0][0]
     best_sweeps = cand_winners[0][1]
     best_hit_cap = cand_winners[0][2]
-    best_data_loss = float("inf")
-    best_pen_loss = float("inf")
-    best_loss = float("inf")
+    best_loss = cand_winners[0][3]
+    best_data_loss = cand_winners[0][4]
+    best_pen_loss = cand_winners[0][5]
 
-    for sel, sw, hc in cand_winners:
-        d_loss = float(np.abs(M64[:, sel].mean(axis=1) - tgt64).mean())
-        p_loss = float(pen64[sel].sum())
-        tot = d_loss + p_loss
+    for sel, sw, hc, tot, d_loss, p_loss in cand_winners[1:]:
         if tot < best_loss:
             best_loss = tot
             best_data_loss = d_loss

@@ -1,8 +1,8 @@
 # GBM Experiments
 
-## Canonical v2.0 Reproducibility Suite (`experiments/v2/`)
+## Canonical v2.1.1 Reproducibility Suite (`experiments/v2/`)
 
-All results, statistics, figures, and tables in the `gbm` v2.0 manuscript are produced directly by the four standalone benchmark runners and one deterministic figure/table generator in [`experiments/v2/`](v2/):
+All results, statistics, figures, and tables in the `gbm` v2.1.1 manuscript are produced directly by the benchmark runners and one deterministic figure/table generator in [`experiments/v2/`](v2/):
 
 | Script | Role | Output JSON / Artifacts |
 |--------|------|--------------------------|
@@ -10,7 +10,9 @@ All results, statistics, figures, and tables in the `gbm` v2.0 manuscript are pr
 | `v2/ablation_study.py` | Equal-budget five-axis ablation (cover vs BCD, overlap 0–75% + nested inner-CV, geometry vs Mapper, train/test gap, relative vs absolute, 2-stage) | `results/v2/pilot_ablation.json` |
 | `v2/stress_tests.py` | 3D perturbation suite (20% noise, 30% CFD bias, 1 m unique-snapped jitter, dropout), Q2.1 perturbed-training stability, 6 mounting zones (incl. 4 m feed alley & 5.7 m truss bays), and joint CO2+NH3 ratios | `results/v2/pilot_stress_tests.json` |
 | `v2/experimental_validation.py` | Two multi-condition empirical datasets: Yi et al. (2026) wind-tunnel tracer gas (full 18-method roster) & Janke et al. (2020) Dummerstorf dairy barn (total, excess, & CO2-balance ratio) | `results/v2/pilot_experimental.json` |
-| `v2/generate_figures_and_tables.py` | Scenario-clustered block-bootstrap stats (`stats_summary.json`) + all 7 vector PDF/PNG figures and 7 LaTeX tables (`--only-tables` runs without raw CFD) | `stats_summary.json`, `fig1..fig7.pdf`, `table_*.tex` |
+| `v2/perseus_topology_benchmark.py` | Proved-rational Perseus 6.1.0 (`coeff='Q'`) homology, inverse-KDE weights, equal-weight `Perseus-FPS` coreset curves, V-construction Chebyshev-1 / Graph-Morse stability, & synthetic candidate-partition Flag nerve | `results/v2/pilot_perseus_tda.json` |
+| `v2/supplementary_analyses.py` | Cross-barn zero-CFD normalised transfer, routing lengths, CFD speed-weighting flux sensitivity, & Dummerstorf disjoint/cutoff checks | `results/v2/pilot_supplementary.json` |
+| `v2/generate_figures_and_tables.py` | Scenario-clustered block-bootstrap stats (`stats_summary.json`) + all 8 vector PDF figures and 8 LaTeX tables (`--only-tables` runs without `matplotlib` or raw CFD) | `stats_summary.json`, `fig1..fig8.pdf`, `table_*.tex` |
 
 ### Quick Reproduction
 

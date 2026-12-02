@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gbm"
-version = "2.1.0"
-description = "Spatially stratified multi-scenario discrete optimisation (GBM v2.1.0) with Perseus persistent homology and Discrete Morse stability for indoor gas sensor placement"
+version = "2.1.1"
+description = "Spatially stratified multi-scenario discrete optimisation (GBM v2.1.1) with Perseus persistent homology and Discrete Morse stability for indoor gas sensor placement"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 authors = [
