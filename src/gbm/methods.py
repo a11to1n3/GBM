@@ -1,13 +1,14 @@
 """Scale-invariant direct multi-scenario and legacy two-stage sensor placement methods."""
 from __future__ import annotations
 
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 from scipy.optimize import nnls
 from scipy.sparse import csr_matrix
 from scipy.sparse.csgraph import maximum_bipartite_matching
 from scipy.spatial import cKDTree
+from scipy.spatial.distance import pdist, squareform
 from sklearn.cluster import KMeans
 
 try:
@@ -25,6 +26,7 @@ from .covers import (
     factor_k_aspect,
     measure_cover_overlap,
 )
+from .topology import auto_magnitude_scale, compute_metric_magnitude, normalize_unit_coords
 
 # Minimum N_feas threshold to dispatch heavy kernels onto CUDA
 _GPU_MIN_N = 10000
@@ -754,6 +756,379 @@ def solve_bcd_morse(
         "morse_reg": lam,
         "n_sweeps": best_sweeps,
         "hit_cap": int(best_hit_cap),
+        "tol_rel": 1e-7,
+        "scale_floor": scale_floor,
+    }
+
+
+def _mag_pool_precompute(
+    others: np.ndarray,
+    t_scale: float,
+    diag_eps: float,
+    diversity_kind: str,
+) -> Dict[str, Any]:
+    """Precompute rank-1 Schur-complement state on the fixed (k-1) complement set."""
+    k_minus_1 = others.shape[0]
+    if diversity_kind in ("mag", "dpp"):
+        dists_a = squareform(pdist(others))
+        z_a = np.exp(-float(t_scale) * dists_a)
+        z_a[np.diag_indices(k_minus_1)] += float(diag_eps)
+        z_inv = np.linalg.inv(z_a)
+        z1 = z_inv @ np.ones(k_minus_1, dtype=np.float64)
+        _, ld_a = np.linalg.slogdet(z_a)
+        return {
+            "z_inv": np.ascontiguousarray(z_inv, dtype=np.float64),
+            "z1": np.ascontiguousarray(z1, dtype=np.float64),
+            "mag_a": float(np.sum(z1)),
+            "ld_a": float(ld_a),
+        }
+    riesz_a = float(np.sum(1.0 / np.maximum(pdist(others), 1e-3))) if k_minus_1 >= 2 else 0.0
+    return {"riesz_a": riesz_a}
+
+
+def _best_in_pool_mag_cpu(
+    M_T: np.ndarray,
+    rem_diff: np.ndarray,
+    norm_coords: np.ndarray,
+    pool: np.ndarray,
+    occ_list: List[int],
+    old_idx: int,
+    t_scale: float,
+    lam: float,
+    diag_eps: float,
+    diversity_kind: str,
+    k: int,
+) -> Tuple[int, float, float]:
+    """Full-pool Schur-complement scan + incumbent old_scan_loss evaluation on CPU."""
+    others = norm_coords[occ_list]
+    st = _mag_pool_precompute(others, t_scale, diag_eps, diversity_kind)
+    occ_set = set(occ_list)
+    scale_denom = float(max(k, 1))
+    riesz_norm = (2.0 / float(max(k * (k - 1), 1))) * 0.1
+    one_plus_eps = 1.0 + float(diag_eps)
+    eps_floor = 0.5 * float(diag_eps)
+    chunk = max(1, min(65536, 2_000_000 // max(int(M_T.shape[1]), 1)))
+
+    def _eval_batch(cand_arr: np.ndarray) -> np.ndarray:
+        d_err = np.abs(M_T[cand_arr] + rem_diff[None, :]).mean(axis=1).astype(np.float64) / scale_denom
+        diff_x = norm_coords[cand_arr, None, :] - others[None, :, :]
+        dists = np.sqrt(np.sum(diff_x * diff_x, axis=2))
+        if diversity_kind in ("mag", "dpp"):
+            v_mat = np.exp(-float(t_scale) * dists)
+            quad = np.sum((v_mat @ st["z_inv"]) * v_mat, axis=1)
+            s_x = np.maximum(one_plus_eps - quad, eps_floor)
+            if diversity_kind == "mag":
+                num = 1.0 - (v_mat @ st["z1"])
+                pen = 1.0 - (st["mag_a"] + (num * num) / s_x) / scale_denom
+            else:
+                pen = -(st["ld_a"] + np.log(s_x)) / scale_denom
+        else:
+            pen = (st["riesz_a"] + np.sum(1.0 / np.maximum(dists, 1e-3), axis=1)) * riesz_norm
+        return d_err + float(lam) * pen
+
+    old_scan_loss = float(_eval_batch(np.array([old_idx], dtype=np.int32))[0])
+    best_idx = -1
+    best_val = float("inf")
+    n_p = len(pool)
+    for start in range(0, n_p, chunk):
+        sub = pool[start : start + chunk]
+        scores = _eval_batch(sub)
+        if occ_set:
+            occ_local = [i for i, g in enumerate(sub) if int(g) in occ_set]
+            if occ_local:
+                scores[occ_local] = np.inf
+        loc = int(np.argmin(scores))
+        val = float(scores[loc])
+        if val < best_val:
+            best_val = val
+            best_idx = int(sub[loc])
+    return best_idx, best_val, old_scan_loss
+
+
+def _best_in_pool_mag_gpu(
+    M_T_gpu: "torch.Tensor",
+    rem_diff_gpu: "torch.Tensor",
+    norm_coords_gpu: "torch.Tensor",
+    pool_gpu: "torch.Tensor",
+    occ_list: List[int],
+    old_idx: int,
+    t_scale: float,
+    lam: float,
+    diag_eps: float,
+    diversity_kind: str,
+    k: int,
+) -> Tuple[int, float, float]:
+    """Full-pool Schur-complement scan + incumbent old_scan_loss evaluation on CUDA."""
+    occ_t = torch.tensor(occ_list, dtype=torch.int64, device=M_T_gpu.device)
+    others_t = norm_coords_gpu[occ_t]
+    others_np = others_t.detach().cpu().numpy()
+    st = _mag_pool_precompute(others_np, t_scale, diag_eps, diversity_kind)
+
+    z_inv_t = torch.as_tensor(st["z_inv"], dtype=torch.float64, device=M_T_gpu.device) if "z_inv" in st else None
+    z1_t = torch.as_tensor(st["z1"], dtype=torch.float64, device=M_T_gpu.device) if "z1" in st else None
+    scale_denom = float(max(k, 1))
+    riesz_norm = (2.0 / float(max(k * (k - 1), 1))) * 0.1
+    one_plus_eps = 1.0 + float(diag_eps)
+    eps_floor = 0.5 * float(diag_eps)
+    chunk = max(1, min(65536, 2_000_000 // max(int(M_T_gpu.shape[1]), 1)))
+
+    def _eval_batch_gpu(sub_t: "torch.Tensor") -> "torch.Tensor":
+        d_err = torch.abs(M_T_gpu[sub_t] + rem_diff_gpu.unsqueeze(0)).mean(dim=1).to(torch.float64) / scale_denom
+        diff_x = norm_coords_gpu[sub_t].unsqueeze(1) - others_t.unsqueeze(0)
+        dists = torch.sqrt(torch.sum(diff_x * diff_x, dim=2))
+        if diversity_kind in ("mag", "dpp"):
+            v_mat = torch.exp(-float(t_scale) * dists)
+            assert z_inv_t is not None and z1_t is not None
+            quad = torch.sum((v_mat @ z_inv_t) * v_mat, dim=1)
+            s_x = torch.clamp(one_plus_eps - quad, min=eps_floor)
+            if diversity_kind == "mag":
+                num = 1.0 - (v_mat @ z1_t)
+                pen = 1.0 - (float(st["mag_a"]) + (num * num) / s_x) / scale_denom
+            else:
+                pen = -(float(st["ld_a"]) + torch.log(s_x)) / scale_denom
+        else:
+            pen = (
+                float(st["riesz_a"]) + torch.sum(1.0 / torch.clamp(dists, min=1e-3), dim=1)
+            ) * riesz_norm
+        return d_err + float(lam) * pen
+
+    old_t = torch.tensor([int(old_idx)], dtype=torch.int64, device=M_T_gpu.device)
+    old_scan_loss = float(_eval_batch_gpu(old_t)[0].item())
+
+    sub_all = pool_gpu[~torch.isin(pool_gpu, occ_t)] if occ_t.numel() > 0 else pool_gpu
+    n_sub = int(sub_all.numel())
+    if n_sub == 0:
+        return -1, float("inf"), old_scan_loss
+
+    best_idx = -1
+    best_val = float("inf")
+    for s0 in range(0, n_sub, chunk):
+        sl = sub_all[s0 : s0 + chunk]
+        scores = _eval_batch_gpu(sl)
+        mv, mp = torch.min(scores, dim=0)
+        v = float(mv.item())
+        if v < best_val:
+            best_val = v
+            best_idx = int(sl[int(mp.item())].item())
+    return best_idx, best_val, old_scan_loss
+
+
+def solve_bcd_magnitude(
+    M: np.ndarray,
+    target: np.ndarray,
+    coords: np.ndarray,
+    pools: List[np.ndarray],
+    lam_mag: float = 0.15,
+    t_mult: float = 1.0,
+    warm_start_sel: Optional[np.ndarray] = None,
+    diversity_kind: str = "mag",
+    diag_eps: float = 1e-9,
+    n_starts: int = 3,
+    max_sweeps: int = 15,
+    force_cpu: bool = False,
+    M_T: Optional[np.ndarray] = None,
+    M_T_gpu: Optional["torch.Tensor"] = None,
+    target_gpu: Optional["torch.Tensor"] = None,
+    gpu_pools: Optional[List["torch.Tensor"]] = None,
+    norm_coords: Optional[np.ndarray] = None,
+    norm_coords_gpu: Optional["torch.Tensor"] = None,
+    centroid_start_cache: Optional[np.ndarray] = None,
+) -> Tuple[np.ndarray, Dict[str, Any]]:
+    """Run warm-started Schur-complement Magnitude-regularised BCD over cover pools.
+
+    Minimises
+      ``L_rel(q; S_tr) + lam_mag * (1 - Mag_t(tilde{q}) / k)``
+    where ``tilde{q}`` are axis-normalised coordinates on ``[0, 1]^d`` and ``Mag_t``
+    is Leinster's metric-space Magnitude (Meckes 2013; categorified by Hepworth &
+    Willerton 2017). Non-Magnitude control penalties ``diversity_kind='dpp'`` and
+    ``'riesz'`` share the exact same rank-1 / pairwise update engine for fair ablations.
+    """
+    lam = float(lam_mag)
+    if lam < 0.0:
+        raise ValueError(f"lam_mag must be >= 0, got {lam_mag}")
+    if float(t_mult) <= 0.0:
+        raise ValueError(f"t_mult must be > 0, got {t_mult}")
+    if diversity_kind not in ("mag", "dpp", "riesz"):
+        raise ValueError(f"diversity_kind must be 'mag', 'dpp', or 'riesz', got {diversity_kind!r}")
+    eps = float(diag_eps)
+    if eps <= 0.0:
+        raise ValueError(f"diag_eps must be > 0, got {diag_eps}")
+
+    S, N = M.shape
+    k = len(pools)
+    cn = normalize_unit_coords(coords) if norm_coords is None else np.asarray(norm_coords, dtype=np.float64)
+    if cn.shape[0] != N:
+        raise ValueError(f"coords row count {cn.shape[0]} does not match M.shape[1]={N}")
+
+    t_scale = auto_magnitude_scale(cn, k=k, t_mult=float(t_mult))
+
+    if M_T is None:
+        M_T = _as_MT(M)
+
+    if warm_start_sel is None:
+        sel, base_info = solve_bcd(
+            M,
+            target,
+            coords,
+            pools,
+            max_sweeps=25,
+            n_starts=n_starts,
+            force_cpu=force_cpu,
+            M_T=M_T,
+            M_T_gpu=M_T_gpu,
+            target_gpu=target_gpu,
+            gpu_pools=gpu_pools,
+            centroid_start_cache=centroid_start_cache,
+        )
+    else:
+        sel = _repair_distinct_start(pools, warm_start_sel, N)
+        base_info = {}
+
+    tgt64 = np.asarray(target, dtype=np.float64)
+    scale_floor = max(float(np.mean(np.abs(tgt64))) * 1e-12, 1e-30)
+
+    def _eval_obj64(sel_idx: np.ndarray) -> Tuple[float, float, float, float]:
+        d_loss = float(np.abs(M[:, sel_idx].astype(np.float64).mean(axis=1) - tgt64).mean())
+        pts = cn[sel_idx]
+        mag_val = compute_metric_magnitude(pts, t_scale=t_scale, diag_eps=eps)
+        if k <= 1:
+            pen = 0.0
+        elif diversity_kind == "mag":
+            pen = 1.0 - mag_val / float(k)
+        elif diversity_kind == "dpp":
+            d_m = squareform(pdist(pts))
+            z_m = np.exp(-t_scale * d_m)
+            z_m[np.diag_indices(k)] += eps
+            _, ld_m = np.linalg.slogdet(z_m)
+            pen = -float(ld_m) / float(k)
+        else:
+            pen = float(np.mean(1.0 / np.maximum(pdist(pts), 1e-3))) * 0.1
+        return d_loss + lam * pen, d_loss, pen, mag_val
+
+    cur_loss_64, cur_d_64, cur_p_64, cur_mag = _eval_obj64(sel)
+    if lam == 0.0 or k <= 1 or max_sweeps <= 0:
+        return sel, {
+            "train_loss": cur_loss_64,
+            "data_loss": cur_d_64,
+            "mag_penalty": cur_p_64,
+            "magnitude": cur_mag,
+            "mag_per_k": cur_mag / float(max(k, 1)),
+            "t_scale": t_scale,
+            "lam_mag": lam,
+            "diversity_kind": diversity_kind,
+            "n_sweeps": int(base_info.get("n_sweeps", 0)),
+            "hit_cap": int(base_info.get("hit_cap", 0)),
+            "tol_rel": 1e-7,
+            "scale_floor": scale_floor,
+        }
+
+    use_gpu = (not force_cpu) and _HAS_CUDA and (N >= _GPU_MIN_N)
+    sweeps = 0
+    hit_cap = False
+
+    if use_gpu:
+        if M_T_gpu is None:
+            M_T_gpu = torch.as_tensor(M_T, dtype=torch.float32, device="cuda")
+        if target_gpu is None:
+            target_gpu = torch.as_tensor(target, dtype=torch.float32, device="cuda")
+        if gpu_pools is None:
+            gpu_pools = [torch.as_tensor(p, dtype=torch.int64, device="cuda") for p in pools]
+        if norm_coords_gpu is None:
+            norm_coords_gpu = torch.as_tensor(cn, dtype=torch.float64, device="cuda")
+
+        sel_t = torch.as_tensor(sel, dtype=torch.int64, device="cuda")
+        cur_sum_gpu = M_T_gpu[sel_t].sum(dim=0)
+        for sw in range(max_sweeps):
+            sweeps = sw + 1
+            changed = False
+            for r in range(k):
+                old_idx = int(sel[r])
+                rem_sum_gpu = cur_sum_gpu - M_T_gpu[old_idx]
+                rem_diff_gpu = rem_sum_gpu - float(k) * target_gpu
+                occ_list = [int(sel[j]) for j in range(k) if j != r]
+                cand_idx, cand_scan_loss, old_scan_loss = _best_in_pool_mag_gpu(
+                    M_T_gpu,
+                    rem_diff_gpu,
+                    norm_coords_gpu,
+                    gpu_pools[r],
+                    occ_list,
+                    old_idx,
+                    t_scale=t_scale,
+                    lam=lam,
+                    diag_eps=eps,
+                    diversity_kind=diversity_kind,
+                    k=k,
+                )
+                if cand_idx >= 0 and cand_idx != old_idx:
+                    cand_sel = sel.copy()
+                    cand_sel[r] = cand_idx
+                    cand_tot_64, cand_d_64, cand_p_64, cand_mag = _eval_obj64(cand_sel)
+                    tol_scan = 1e-7 * max(abs(old_scan_loss), scale_floor)
+                    tol_64 = 1e-7 * max(abs(cur_loss_64), scale_floor)
+                    if cand_tot_64 < cur_loss_64 and (
+                        cand_scan_loss < old_scan_loss - tol_scan or cand_tot_64 < cur_loss_64 - tol_64
+                    ):
+                        sel[r] = cand_idx
+                        cur_loss_64, cur_d_64, cur_p_64, cur_mag = cand_tot_64, cand_d_64, cand_p_64, cand_mag
+                        sel_t = torch.as_tensor(sel, dtype=torch.int64, device="cuda")
+                        cur_sum_gpu = M_T_gpu[sel_t].sum(dim=0)
+                        changed = True
+            if not changed:
+                break
+        else:
+            hit_cap = True
+    else:
+        cur_sum = M_T[sel].sum(axis=0)
+        for sw in range(max_sweeps):
+            sweeps = sw + 1
+            changed = False
+            for r in range(k):
+                old_idx = int(sel[r])
+                rem_sum = cur_sum - M_T[old_idx]
+                rem_diff = rem_sum - float(k) * target
+                occ_list = [int(sel[j]) for j in range(k) if j != r]
+                cand_idx, cand_scan_loss, old_scan_loss = _best_in_pool_mag_cpu(
+                    M_T,
+                    rem_diff,
+                    cn,
+                    pools[r],
+                    occ_list,
+                    old_idx,
+                    t_scale=t_scale,
+                    lam=lam,
+                    diag_eps=eps,
+                    diversity_kind=diversity_kind,
+                    k=k,
+                )
+                if cand_idx >= 0 and cand_idx != old_idx:
+                    cand_sel = sel.copy()
+                    cand_sel[r] = cand_idx
+                    cand_tot_64, cand_d_64, cand_p_64, cand_mag = _eval_obj64(cand_sel)
+                    tol_scan = 1e-7 * max(abs(old_scan_loss), scale_floor)
+                    tol_64 = 1e-7 * max(abs(cur_loss_64), scale_floor)
+                    if cand_tot_64 < cur_loss_64 and (
+                        cand_scan_loss < old_scan_loss - tol_scan or cand_tot_64 < cur_loss_64 - tol_64
+                    ):
+                        sel[r] = cand_idx
+                        cur_loss_64, cur_d_64, cur_p_64, cur_mag = cand_tot_64, cand_d_64, cand_p_64, cand_mag
+                        cur_sum = M_T[sel].sum(axis=0)
+                        changed = True
+            if not changed:
+                break
+        else:
+            hit_cap = True
+
+    return sel, {
+        "train_loss": cur_loss_64,
+        "data_loss": cur_d_64,
+        "mag_penalty": cur_p_64,
+        "magnitude": cur_mag,
+        "mag_per_k": cur_mag / float(k),
+        "t_scale": t_scale,
+        "lam_mag": lam,
+        "diversity_kind": diversity_kind,
+        "n_sweeps": sweeps,
+        "hit_cap": int(hit_cap),
         "tol_rel": 1e-7,
         "scale_floor": scale_floor,
     }

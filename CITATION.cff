@@ -1,6 +1,6 @@
 cff-version: 1.2.0
 title: "GBM: Spatially Stratified Multi-Scenario Discrete Optimisation for Gas Sensor Placement"
-version: "2.1.1"
+version: "2.2.0"
 message: "If you use this software, please cite the paper."
 type: software
 authors:

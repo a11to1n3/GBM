@@ -346,12 +346,237 @@ def compute_perseus_tda_stats(
     return {"n_bootstrap": int(B), "seed": int(seed), "beluva_36cell": b_out, "coreset_curve": c_out, "exploratory_c": exp_c}
 
 
+def compute_perseus_magnitude_stats(
+    perseus_mag: Dict,
+    supp: Dict | None = None,
+    B: int = 1000,
+    seed: int = 42,
+) -> Dict[str, Any]:
+    """Compute 1,000-draw split-weight-aligned block-bootstrap CIs for Metric-Space Magnitude & Cross-Mesh Coresets."""
+    splits = ["Stratified_80_20", "LeaveRegimeOut_3fold", "LeaveAngleOut_3fold"]
+    w_map = supp.get("beluva_split_scenario_weights", {}) if supp else {}
+
+    def _pair_boot(diffs: np.ndarray, B_p: int = 2000, s_p: int = 42) -> Dict[str, Any]:
+        rng_p = np.random.default_rng(s_p)
+        d = np.asarray(diffs, dtype=np.float64)
+        idx = rng_p.integers(0, len(d), size=(B_p, len(d)))
+        bm = np.mean(d[idx], axis=1)
+        lo, hi = np.percentile(bm, [2.5, 97.5])
+        return {
+            "mean": float(np.mean(d)),
+            "ci_lo": float(lo),
+            "ci_hi": float(hi),
+            "wins": int(np.sum(d < 0.0)),
+            "n": int(len(d)),
+        }
+
+    # 1. Block M1: 36-cell BeLuVa Full 20 Splits + LRO + LAO
+    b_cells = perseus_mag["beluva_36cell"]
+    b_methods = list(b_cells["3D CO2"]["k=5"]["LW2"]["Stratified_80_20"].keys())
+    idx_sv = b_methods.index("GBM-SV-MS")
+    idx_dpp = b_methods.index("GBM-SV-DPP(0.15)")
+    idx_rie = b_methods.index("GBM-SV-Riesz(0.15)")
+    b_out: Dict[str, Any] = {}
+
+    for sp_idx, sp in enumerate(splits):
+        rng = np.random.default_rng(seed + sp_idx)
+        lw_t: Dict[str, np.ndarray] = {}
+        lw_w: Dict[str, np.ndarray] = {}
+        n_obs_total = 0
+        for lw in LWS:
+            s_len = len(b_cells["3D CO2"]["k=5"][lw][sp]["GBM-SV-MS"]["per_scenario_rel_mae"])
+            arr = np.empty((len(b_methods), len(CONDS), len(KS), s_len), dtype=np.float64)
+            for mi, m in enumerate(b_methods):
+                for ci, c in enumerate(CONDS):
+                    for ki, kk in enumerate(KS):
+                        arr[mi, ci, ki, :] = [
+                            np.nan if v is None else float(v)
+                            for v in b_cells[c][kk][lw][sp][m]["per_scenario_rel_mae"]
+                        ]
+            if lw in w_map and sp in w_map[lw]:
+                obs = np.asarray(w_map[lw][sp]["obs_indices"], dtype=np.int32)
+                w_obs = np.asarray(w_map[lw][sp]["weights"], dtype=np.float64)[obs]
+                w_obs = w_obs / np.sum(w_obs)
+                ref_m = np.array(
+                    [[[b_cells[c][kk][lw][sp][m]["rel_mae_mean"] for kk in KS] for c in CONDS] for m in b_methods],
+                    dtype=np.float64,
+                )
+                md = float(np.max(np.abs(np.tensordot(arr[:, :, :, obs], w_obs, axes=([3], [0])) - ref_m)))
+                assert md < 1e-8, f"Magnitude Block M1 weight alignment error at {lw} {sp}: {md}"
+            else:
+                obs = np.where(~np.isnan(arr[0, 0, 0, :]))[0].astype(np.int32)
+                w_obs = np.full(len(obs), 1.0 / float(len(obs)), dtype=np.float64)
+            n_obs_total += int(len(obs))
+            lw_t[lw] = arr[:, :, :, obs]
+            lw_w[lw] = w_obs
+
+        boot_cond = np.empty((B, len(b_methods), len(CONDS)), dtype=np.float64)
+        for b in range(B):
+            acc = np.zeros((len(b_methods), len(CONDS), len(KS), len(LWS)), dtype=np.float64)
+            for li, lw in enumerate(LWS):
+                ao, wo = lw_t[lw], lw_w[lw]
+                draw = rng.integers(0, len(wo), size=len(wo))
+                wd = wo[draw]
+                wd = wd / np.sum(wd)
+                acc[:, :, :, li] = np.tensordot(ao[:, :, :, draw], wd, axes=([3], [0]))
+            boot_cond[b] = np.mean(acc, axis=(2, 3))
+        boot_ov = np.mean(boot_cond, axis=2)
+
+        cond_stats: Dict[str, Dict[str, Dict[str, float]]] = {c: {} for c in CONDS}
+        ov_stats: Dict[str, Dict[str, float]] = {}
+        sv_pt = float(np.mean([b_cells[c][kk][lw][sp]["GBM-SV-MS"]["rel_mae_mean"] for c in CONDS for kk in KS for lw in LWS]))
+        dpp_pt = float(np.mean([b_cells[c][kk][lw][sp]["GBM-SV-DPP(0.15)"]["rel_mae_mean"] for c in CONDS for kk in KS for lw in LWS]))
+        rie_pt = float(np.mean([b_cells[c][kk][lw][sp]["GBM-SV-Riesz(0.15)"]["rel_mae_mean"] for c in CONDS for kk in KS for lw in LWS]))
+
+        for mi, m in enumerate(b_methods):
+            for ci, c in enumerate(CONDS):
+                c_pt = float(np.mean([b_cells[c][kk][lw][sp][m]["rel_mae_mean"] for kk in KS for lw in LWS]))
+                c_lo, c_hi = np.percentile(boot_cond[:, mi, ci], [2.5, 97.5])
+                cond_stats[c][m] = {"mean": c_pt, "ci_lo": float(c_lo), "ci_hi": float(c_hi)}
+
+            ov_pt = float(np.mean([b_cells[c][kk][lw][sp][m]["rel_mae_mean"] for c in CONDS for kk in KS for lw in LWS]))
+            mpk = float(np.mean([b_cells[c][kk][lw][sp][m]["mag_per_k_mean"] for c in CONDS for kk in KS for lw in LWS]))
+            ov_lo, ov_hi = np.percentile(boot_ov[:, mi], [2.5, 97.5])
+
+            def _cmp(ref_idx: int, ref_pt: float) -> Tuple[float, float, float, float]:
+                diffs = boot_ov[:, mi] - boot_ov[:, ref_idx]
+                d_pt = ov_pt - ref_pt
+                d_lo, d_hi = np.percentile(diffs, [2.5, 97.5])
+                if mi != ref_idx:
+                    dc = diffs - float(np.mean(diffs))
+                    pb = max(float(np.mean(np.abs(dc) >= abs(d_pt))), 1.0 / B)
+                else:
+                    pb = 1.0
+                return float(d_pt), float(d_lo), float(d_hi), float(pb)
+
+            d_sv, d_sv_lo, d_sv_hi, p_sv = _cmp(idx_sv, sv_pt)
+            d_dp, d_dp_lo, d_dp_hi, p_dp = _cmp(idx_dpp, dpp_pt)
+            d_ri, d_ri_lo, d_ri_hi, p_ri = _cmp(idx_rie, rie_pt)
+            ov_stats[m] = {
+                "overall_mean": ov_pt,
+                "ci_lo": float(ov_lo),
+                "ci_hi": float(ov_hi),
+                "mag_per_k_mean": mpk,
+                "diff_vs_sv_mean": d_sv,
+                "diff_ci_lo": d_sv_lo,
+                "diff_ci_hi": d_sv_hi,
+                "p_boot_two_sided": p_sv,
+                "diff_vs_dpp_mean": d_dp,
+                "diff_dpp_ci_lo": d_dp_lo,
+                "diff_dpp_ci_hi": d_dp_hi,
+                "p_boot_vs_dpp": p_dp,
+                "diff_vs_riesz_mean": d_ri,
+                "diff_riesz_ci_lo": d_ri_lo,
+                "diff_riesz_ci_hi": d_ri_hi,
+                "p_boot_vs_riesz": p_ri,
+            }
+        b_out[sp] = {"n_observed_scenarios": n_obs_total, "overall": ov_stats, "by_cond": cond_stats}
+
+    # 2. Block M2: Yi 9-Task LOCO & L2CO
+    yi_m = perseus_mag["yi_9task"]
+    doms = ["3D_all_planes", "2D_Plane2", "2D_Plane3"]
+    yi_out: Dict[str, Any] = {}
+    for fk in ("LOCO_6fold", "L2CO_15fold"):
+        sv_v = np.array([yi_m[d][kk][fk]["GBM-SV-MS"]["rel_mae_mean"] for d in doms for kk in KS])
+        dpp_v = np.array([yi_m[d][kk][fk]["GBM-SV-DPP(0.15)"]["rel_mae_mean"] for d in doms for kk in KS])
+        rie_v = np.array([yi_m[d][kk][fk]["GBM-SV-Riesz(0.15)"]["rel_mae_mean"] for d in doms for kk in KS])
+        fk_map: Dict[str, Any] = {}
+        for m in b_methods:
+            mv = np.array([yi_m[d][kk][fk][m]["rel_mae_mean"] for d in doms for kk in KS])
+            mpk = float(np.mean([yi_m[d][kk][fk][m]["mag_per_k_mean"] for d in doms for kk in KS]))
+            pb_sv = _pair_boot(mv - sv_v)
+            pb_dpp = _pair_boot(mv - dpp_v)
+            pb_rie = _pair_boot(mv - rie_v)
+            fk_map[m] = {
+                "mean": float(mv.mean()),
+                "mag_per_k_mean": mpk,
+                "diff_vs_sv_mean": pb_sv["mean"],
+                "diff_ci_lo": pb_sv["ci_lo"],
+                "diff_ci_hi": pb_sv["ci_hi"],
+                "wins_vs_sv": pb_sv["wins"],
+                "n_tasks": pb_sv["n"],
+                "diff_vs_dpp_mean": pb_dpp["mean"],
+                "diff_dpp_ci_lo": pb_dpp["ci_lo"],
+                "diff_dpp_ci_hi": pb_dpp["ci_hi"],
+                "diff_vs_riesz_mean": pb_rie["mean"],
+                "diff_riesz_ci_lo": pb_rie["ci_lo"],
+                "diff_riesz_ci_hi": pb_rie["ci_hi"],
+            }
+        yi_out[fk] = fk_map
+
+    # 3. Block M3: Mounting Zones & NH3 Stress
+    m3_out: Dict[str, Any] = {}
+    zs = perseus_mag["zones_and_stress"]
+    mz = zs["mounting_zones"]
+    m3_methods = list(mz["LW2"]["CO2"]["overhead"]["Stratified_80_20"].keys())
+    for zone in ("overhead", "overhead_truss"):
+        for sp in splits:
+            sv_lst = [x for lw in LWS for g in ("CO2", "NH3") for x in mz[lw][g][zone][sp]["GBM-SV-MS"]["per_split"]]
+            z_rec: Dict[str, Any] = {}
+            for m in m3_methods:
+                m_lst = [x for lw in LWS for g in ("CO2", "NH3") for x in mz[lw][g][zone][sp][m]["per_split"]]
+                pb = _pair_boot(np.array(m_lst) - np.array(sv_lst))
+                pb["abs_mean"] = float(np.mean(m_lst))
+                z_rec[m] = pb
+            m3_out[f"{zone}__{sp}"] = z_rec
+    ns = zs["nh3_stress"]
+    for st in ("clean", "jitter_1.0", "dropout_2"):
+        sv_lst = [x for lw in LWS for x in ns[lw]["GBM-SV-MS"][st]["per_split"]]
+        s_rec: Dict[str, Any] = {}
+        for m in m3_methods:
+            m_lst = [x for lw in LWS for x in ns[lw][m][st]["per_split"]]
+            pb = _pair_boot(np.array(m_lst) - np.array(sv_lst))
+            pb["abs_mean"] = float(np.mean(m_lst))
+            s_rec[m] = pb
+        m3_out[f"nh3__{st}"] = s_rec
+
+    # 4. Block M4: True Heterogeneous-Mesh Multi-Barn Pooled Coreset
+    m4_out: Dict[str, Any] = {}
+    hm = perseus_mag["heterogeneous_mesh_coreset"]["gases"]
+    hm_methods = ["Perseus-FPS", "Perseus-KMedoids", "Resampled-Voxel-PCA-FPS", "Random-Sub", "Full-Train"]
+    for gas in ("CO2", "NH3"):
+        g_map: Dict[str, Any] = {}
+        for mk in ("m=6", "m=10", "m=15", "m=20"):
+            d_mk = hm[gas][mk]
+            pf_arr = np.asarray(d_mk["Perseus-FPS"]["per_split"], dtype=np.float64)
+            rn_arr = np.asarray(d_mk["Random-Sub"]["per_split"], dtype=np.float64)
+            rp_arr = np.asarray(d_mk["Resampled-Voxel-PCA-FPS"]["per_split"], dtype=np.float64)
+            pb_rn = _pair_boot(pf_arr - rn_arr)
+            pb_rp = _pair_boot(pf_arr - rp_arr)
+            rng_c = np.random.default_rng(42)
+            idx_c = rng_c.integers(0, len(pf_arr), size=(2000, len(pf_arr)))
+            mk_rec: Dict[str, Any] = {}
+            for cm in hm_methods:
+                arr_c = np.asarray(d_mk[cm]["per_split"], dtype=np.float64)
+                lo_c, hi_c = np.percentile(np.mean(arr_c[idx_c], axis=1), [2.5, 97.5])
+                mk_rec[cm] = {
+                    "mean": float(np.mean(arr_c)),
+                    "ci_lo": float(lo_c),
+                    "ci_hi": float(hi_c),
+                    "n_barns_covered_mean": float(d_mk[cm]["n_barns_covered_mean"]),
+                }
+            mk_rec["Perseus-FPS"]["diff_vs_rand"] = pb_rn
+            mk_rec["Perseus-FPS"]["diff_vs_resampled_pca"] = pb_rp
+            g_map[mk] = mk_rec
+        m4_out[gas] = g_map
+
+    return {
+        "n_bootstrap": int(B),
+        "seed": int(seed),
+        "beluva_36cell": b_out,
+        "yi_9task": yi_out,
+        "zones_and_stress": m3_out,
+        "heterogeneous_mesh_coreset": m4_out,
+    }
+
+
 def compute_stats_summary(
     beluva: Dict,
     supp: Dict | None = None,
     B: int = 1000,
     seed: int = 42,
     perseus_tda: Dict | None = None,
+    perseus_mag: Dict | None = None,
 ) -> Dict[str, Any]:
     """Compute scenario-clustered block-bootstrap 95% CIs (by physical CFD scenario within LW)
     aligned to exact split-inclusion weights matching Table 1 point estimates, plus 36-cell
@@ -476,6 +701,8 @@ def compute_stats_summary(
         }
     if perseus_tda is not None:
         out["perseus_tda"] = compute_perseus_tda_stats(perseus_tda, supp=supp, B=B, seed=seed)
+    if perseus_mag is not None:
+        out["perseus_magnitude"] = compute_perseus_magnitude_stats(perseus_mag, supp=supp, B=B, seed=seed)
     return out
 
 
@@ -1337,6 +1564,180 @@ def make_fig8(perseus_tda: Dict, stats: Dict, fig_dir: str):
     save_fig(fig, fig_dir, "fig8_perseus_topology")
 
 
+def make_fig9(perseus_mag: Dict, stats: Dict, beluva: Dict, exper: Dict, fig_dir: str):
+    """Generate Fig 9: Metric-space Magnitude regularisation, Yi #1 ranking, cross-mesh coreset, and MH curve."""
+    _init_mpl()
+    print("Building Fig 9...", flush=True)
+    pm_st = stats["perseus_magnitude"]
+    b_st = pm_st["beluva_36cell"]
+    yi_st = pm_st["yi_9task"]
+    hm_st = pm_st["heterogeneous_mesh_coreset"]
+
+    fig, axes = plt.subplots(2, 2, figsize=(13.2, 9.0), gridspec_kw={"hspace": 0.40, "wspace": 0.28})
+
+    # (a) 36-Cell BeLuVa Paired Delta vs GBM-SV-MS (Magnitude vs Non-Magnitude Controls)
+    ax = axes[0, 0]
+    m_list = [
+        "GBM-SV-Mag(0.10)",
+        "GBM-SV-Mag(0.15)",
+        "GBM-SV-Mag(0.15,t=1.5)",
+        "GBM-SV-Mag(0.25)",
+        "GBM-SV-DPP(0.15)",
+        "GBM-SV-Riesz(0.15)",
+    ]
+    lbls_a = [
+        "Mag(0.10)",
+        "Mag(0.15)",
+        "Mag(0.15, t=1.5)",
+        "Mag(0.25)",
+        "DPP(0.15) [ctrl]",
+        "Riesz(0.15) [ctrl]",
+    ]
+    sp_specs = [
+        ("Stratified_80_20", "80/20 (20 sp.)", "#0072B2", -0.22, "o"),
+        ("LeaveRegimeOut_3fold", "Leave-Regime-Out", "#009E73", 0.00, "s"),
+        ("LeaveAngleOut_3fold", "Leave-Angle-Out", "#D55E00", +0.22, "D"),
+    ]
+    y_a = np.arange(len(m_list), dtype=np.float64)
+    ax.axvline(0.0, color="#111827", ls="--", lw=1.0, zorder=1)
+    ax.axhline(3.5, color="#9CA3AF", ls=":", lw=1.0, zorder=1)
+    for spk, splbl, col, dy, mk in sp_specs:
+        dm = np.array([b_st[spk]["overall"][m]["diff_vs_sv_mean"] for m in m_list])
+        lo = np.array([b_st[spk]["overall"][m]["diff_vs_sv_mean"] - b_st[spk]["overall"][m]["diff_ci_lo"] for m in m_list])
+        hi = np.array([b_st[spk]["overall"][m]["diff_ci_hi"] - b_st[spk]["overall"][m]["diff_vs_sv_mean"] for m in m_list])
+        ax.errorbar(dm, y_a + dy, xerr=np.vstack([lo, hi]), fmt=mk, color=col, markersize=4.5, lw=1.3, capsize=2.8, label=splbl, zorder=3)
+    ax.set_yticks(y_a)
+    ax.set_yticklabels(lbls_a, fontsize=6.9)
+    ax.invert_yaxis()
+    ax.set_xlim(-0.68, 0.58)
+    ax.set_xlabel("$\\Delta$ Rel MAE vs GBM-SV-MS (pp, 95% Boot CI)")
+    ax.set_title("(a) 36-Cell BeLuVa Paired $\\Delta$ vs SV-MS (Mag vs Controls)")
+    ax.legend(fontsize=6.3, frameon=True, loc="lower left")
+    ax.grid(axis="x", alpha=0.25)
+
+    # (b) Yi et al. (2026) 9-Task Wind-Tunnel Ranking Without Dataset Tuning
+    ax = axes[0, 1]
+    yi_exp = exper["yi2026_windtunnel_gas"]
+    doms = ["3D_all_planes", "2D_Plane2", "2D_Plane3"]
+    yi_bars = [
+        ("Mag(0.15)", yi_st["LOCO_6fold"]["GBM-SV-Mag(0.15)"]["mean"], yi_st["L2CO_15fold"]["GBM-SV-Mag(0.15)"]["mean"]),
+        ("Mag(0.10)", yi_st["LOCO_6fold"]["GBM-SV-Mag(0.10)"]["mean"], yi_st["L2CO_15fold"]["GBM-SV-Mag(0.10)"]["mean"]),
+        ("PSO-MS", float(np.mean([yi_exp[d][kk]["LOCO_6fold"]["PSO-MS"]["rel_mae_mean"] for d in doms for kk in KS])),
+                   float(np.mean([yi_exp[d][kk]["L2CO_15fold"]["PSO-MS"]["rel_mae_mean"] for d in doms for kk in KS]))),
+        ("GA-MS", float(np.mean([yi_exp[d][kk]["LOCO_6fold"]["GA-MS"]["rel_mae_mean"] for d in doms for kk in KS])),
+                  float(np.mean([yi_exp[d][kk]["L2CO_15fold"]["GA-MS"]["rel_mae_mean"] for d in doms for kk in KS]))),
+        ("GBM-SV-MS", yi_st["LOCO_6fold"]["GBM-SV-MS"]["mean"], yi_st["L2CO_15fold"]["GBM-SV-MS"]["mean"]),
+        ("DPP(0.15)", yi_st["LOCO_6fold"]["GBM-SV-DPP(0.15)"]["mean"], yi_st["L2CO_15fold"]["GBM-SV-DPP(0.15)"]["mean"]),
+        ("Riesz(0.15)", yi_st["LOCO_6fold"]["GBM-SV-Riesz(0.15)"]["mean"], yi_st["L2CO_15fold"]["GBM-SV-Riesz(0.15)"]["mean"]),
+    ]
+    xb = np.arange(len(yi_bars))
+    wb = 0.36
+    b1 = [t[1] for t in yi_bars]
+    b2 = [t[2] for t in yi_bars]
+    ax.bar(xb - wb / 2, b1, width=wb, color="#0072B2", label="LOCO (6-fold)")
+    ax.bar(xb + wb / 2, b2, width=wb, color="#009E73", label="L2CO (15-fold)")
+    for xi, (v1, v2) in enumerate(zip(b1, b2)):
+        ax.text(xi - wb / 2, v1 + 0.10, f"{v1:.2f}", ha="center", va="bottom", fontsize=5.9, fontweight="bold" if xi == 0 else "normal")
+        ax.text(xi + wb / 2, v2 + 0.10, f"{v2:.2f}", ha="center", va="bottom", fontsize=5.9, fontweight="bold" if xi == 0 else "normal")
+    d_loco = yi_st["LOCO_6fold"]["GBM-SV-Mag(0.15)"]["diff_vs_sv_mean"]
+    ax.annotate(
+        f"#1 Overall (0 tuning)\nLOCO {d_loco:+.2f} pp (6/9 tasks)",
+        xy=(0 - wb / 2, b1[0]), xytext=(1.25, 8.40),
+        fontsize=6.4, color="#0072B2", fontweight="bold",
+        arrowprops={"arrowstyle": "->", "color": "#0072B2", "lw": 0.9},
+        bbox={"boxstyle": "round,pad=0.25", "facecolor": "#F0F9FF", "edgecolor": "#0072B2", "lw": 0.7},
+    )
+    ax.set_xticks(xb)
+    ax.set_xticklabels([t[0] for t in yi_bars], rotation=20, ha="right", fontsize=6.7)
+    ax.set_ylim(0, 9.65)
+    ax.set_ylabel("Mean Rel MAE (%, 9 Tasks)")
+    ax.set_title("(b) Yi et al. (2026) Wind-Tunnel LOCO & L2CO (Zero Tuning)")
+    ax.legend(fontsize=6.5, frameon=True, loc="upper right")
+    ax.grid(axis="y", alpha=0.25)
+
+    # (c) Heterogeneous-Mesh Multi-Barn Pooled Coreset (LW2+LW3+LW4: 659k/992k/1.33M voxels)
+    ax = axes[1, 0]
+    co2_m4 = hm_st["CO2"]
+    nh3_m4 = hm_st["NH3"]
+    budgets = [6, 10, 15, 20]
+    hm_specs = [
+        ("Perseus-FPS", "Perseus-FPS (full-res Q, no resample)", "#0072B2", "-", "*", 8.0, 4),
+        ("Resampled-Voxel-PCA-FPS", "Resampled-PCA-FPS (16x12x32 ctrl)", "#009E73", "--", "s", 5.2, 3),
+        ("Perseus-KMedoids", "Perseus-KMedoids", "#E69F00", "-.", "^", 5.2, 3),
+        ("Random-Sub", "Random-Sub (10 draws)", "#CC79A7", ":", "o", 5.2, 2),
+    ]
+    for cm, lbl_c, col, ls, mk, ms, zo in hm_specs:
+        ys = np.array([co2_m4[f"m={b}"][cm]["mean"] for b in budgets])
+        ylo = np.array([co2_m4[f"m={b}"][cm]["ci_lo"] for b in budgets])
+        yhi = np.array([co2_m4[f"m={b}"][cm]["ci_hi"] for b in budgets])
+        ax.plot(budgets, ys, color=col, ls=ls, marker=mk, ms=ms, lw=2.0 if cm == "Perseus-FPS" else 1.5, label=lbl_c, zorder=zo)
+        ax.fill_between(budgets, ylo, yhi, color=col, alpha=0.12, zorder=zo - 1)
+    full_c2 = co2_m4["m=20"]["Full-Train"]["mean"]
+    ax.axhline(full_c2, color="#111827", ls="--", lw=1.2, label=f"Full-Train (193 het.-mesh scens = {full_c2:.2f}%)", zorder=1)
+    d15 = co2_m4["m=15"]["Perseus-FPS"]["diff_vs_rand"]
+    d20 = co2_m4["m=20"]["Perseus-FPS"]["diff_vs_rand"]
+    nh3_note = (
+        f"3D NH$_3$ Null: Full={nh3_m4['m=20']['Full-Train']['mean']:.2f}%\n"
+        f"FPS {nh3_m4['m=6']['Perseus-FPS']['mean']:.1f}->{nh3_m4['m=20']['Perseus-FPS']['mean']:.1f}% | "
+        f"PCA {nh3_m4['m=6']['Resampled-Voxel-PCA-FPS']['mean']:.1f}->{nh3_m4['m=20']['Resampled-Voxel-PCA-FPS']['mean']:.1f}% | "
+        f"Rand {nh3_m4['m=6']['Random-Sub']['mean']:.1f}->{nh3_m4['m=20']['Random-Sub']['mean']:.1f}%"
+    )
+    ax.text(
+        0.98, 0.97,
+        f"3D CO$_2$ FPS vs Rand:\n"
+        f"  $m=15$: {d15['mean']:+.2f} [{d15['ci_lo']:+.2f}, {d15['ci_hi']:+.2f}] ({d15['wins']}/20)\n"
+        f"  $m=20$: {d20['mean']:+.2f} [{d20['ci_lo']:+.2f}, {d20['ci_hi']:+.2f}] ({d20['wins']}/20)\n"
+        + nh3_note,
+        transform=ax.transAxes, ha="right", va="top", fontsize=5.8,
+        bbox={"boxstyle": "round,pad=0.25", "facecolor": "#F9FAFB", "edgecolor": "#D1D5DB"},
+    )
+    ax.set_xticks(budgets)
+    ax.set_xlabel("Pooled Heterogeneous-Mesh CFD Budget $m$ (of 193 Train)")
+    ax.set_ylabel("Held-Out 3D CO$_2$ Rel MAE (%, 20 Splits)")
+    ax.set_ylim(5.8, 16.0)
+    ax.set_title("(c) Cross-Mesh Multi-Barn Coreset (659k/992k/1.33M Voxels)")
+    ax.legend(fontsize=5.8, frameon=True, loc="lower left")
+    ax.grid(alpha=0.25)
+
+    # (d) Leinster Magnitude Curve & Perseus Integral MH_{k,l}(Z) Certification
+    ax = axes[1, 1]
+    mc = perseus_mag["mag_curve"]
+    mults = np.asarray(mc["multipliers"], dtype=np.float64)
+    curve_specs = [
+        ("GBM-SV-Mag(0.15)", "GBM-SV-Mag(0.15)", "#0072B2", "-", "*", 8.0),
+        ("GBM-SV-Mag(0.15,t=1.5)", "GBM-SV-Mag(0.15, t=1.5)", "#009E73", "-", "D", 5.0),
+        ("GBM-SV-Riesz(0.15)", "GBM-SV-Riesz(0.15)", "#E69F00", "-.", "^", 5.0),
+        ("GBM-SV-DPP(0.15)", "GBM-SV-DPP(0.15)", "#CC79A7", ":", "s", 5.0),
+        ("GBM-SV-MS", "GBM-SV-MS (baseline)", "#111827", "--", "o", 4.8),
+    ]
+    for cm, clbl, col, ls, mk, ms in curve_specs:
+        ax.plot(mults, mc["methods"][cm], color=col, ls=ls, marker=mk, ms=ms, lw=1.7 if "Mag" in cm else 1.4, label=clbl)
+    ax.axvline(1.0, color="#6B7280", ls="--", lw=0.9)
+    ax.axvline(1.5, color="#009E73", ls=":", lw=0.9)
+    mh_b = perseus_mag["mh_certification_36cell_split0"]
+    mh_y = perseus_mag["mh_certification_yi_all_189"]
+    ax.text(
+        0.98, 0.05,
+        f"perseus.magnitude MH$_{{k,l}}$($\\mathbb{{Z}}$) (<= 0.54 ms/layout):\n"
+        f"Exact Euler match: {mh_b['GBM-SV-MS']['n_euler_exact_match']}/36 BeLuVa + {mh_y['GBM-SV-MS']['n_euler_exact_match']}/189 Yi (100%, 0 torsion)\n"
+        f"Off-diag rank: {mh_b['GBM-SV-MS']['mean_off_diag_rank']:.2f}->{mh_b['GBM-SV-Mag(0.15)']['mean_off_diag_rank']:.2f} (BeLuVa), "
+        f"{mh_y['GBM-SV-MS']['mean_off_diag_rank']:.2f}->{mh_y['GBM-SV-Mag(0.15)']['mean_off_diag_rank']:.2f} (Yi)",
+        transform=ax.transAxes, ha="right", va="bottom", fontsize=5.8,
+        bbox={"boxstyle": "round,pad=0.28", "facecolor": "#F0F9FF", "edgecolor": "#0072B2", "lw": 0.7},
+    )
+    ax.set_xscale("log")
+    ax.set_xticks([0.1, 0.25, 0.5, 1.0, 1.5, 2.0, 3.0, 5.0])
+    ax.set_xticklabels(["0.1", "0.25", "0.5", "1.0", "1.5", "2.0", "3.0", "5.0"])
+    ax.set_xlabel("Magnitude Scale Multiplier $t / t_{\\mathrm{auto}}$ (LW4 3D CO$_2$ $k=10$)")
+    ax.set_ylabel("Normalised Magnitude $\\mathrm{Mag}_t(\\tilde{\\mathbf{q}}) / k$")
+    ax.set_title("(d) Leinster Magnitude Curve & Perseus $MH_{k,l}(\\mathbb{Z})$ Certification")
+    ax.legend(fontsize=6.0, frameon=True, loc="upper left")
+    ax.grid(alpha=0.25)
+
+    fig.suptitle("Metric-Space Magnitude Regularisation, Magnitude Homology Certification, and Cross-Mesh Coresets", y=0.985)
+    save_fig(fig, fig_dir, "fig9_perseus_magnitude")
+
+
 # ---------------------------------------------------------------------------
 # LATEX TABLES GENERATION (ALL 8 TABLES, ZERO HARDCODED NUMBERS)
 # ---------------------------------------------------------------------------
@@ -1373,8 +1774,9 @@ def write_latex_tables(
     tab_dir: str,
     supp: Dict | None = None,
     perseus_tda: Dict | None = None,
+    perseus_mag: Dict | None = None,
 ):
-    print("Generating all 8 LaTeX tables...", flush=True)
+    print("Generating all LaTeX tables...", flush=True)
     os.makedirs(tab_dir, exist_ok=True)
 
     # -----------------------------------------------------------------------
@@ -2121,9 +2523,145 @@ def write_latex_tables(
         t8.extend(["\\bottomrule", "\\end{tabular}%", "}", "\\end{table*}"])
         with open(os.path.join(tab_dir, "table_perseus_topology.tex"), "w") as f:
             f.write("\n".join(t8) + "\n")
-        print("  Saved all 8 LaTeX tables cleanly (100% programmatic from JSONs).", flush=True)
-    else:
-        print("  Saved all 7 LaTeX tables cleanly (100% programmatic from JSONs).", flush=True)
+
+    # -----------------------------------------------------------------------
+    # Table 7 (Tab 9 file): table_perseus_magnitude.tex
+    # -----------------------------------------------------------------------
+    if perseus_mag is not None and "perseus_magnitude" in stats:
+        pm_st = stats["perseus_magnitude"]
+        pm_b = pm_st["beluva_36cell"]
+        pm_y = pm_st["yi_9task"]
+        pm_z = pm_st["zones_and_stress"]
+        pm_hm = pm_st["heterogeneous_mesh_coreset"]
+
+        t9_rows = [
+            "GBM-SV-MS",
+            "GBM-SV-Mag(0.10)",
+            "GBM-SV-Mag(0.15)",
+            "GBM-SV-Mag(0.15,t=1.5)",
+            "GBM-SV-Mag(0.25)",
+            "GBM-SV-DPP(0.15)",
+            "GBM-SV-Riesz(0.15)",
+        ]
+        m9_nums, m9_strs = [], []
+        for m in t9_rows:
+            rn, rs = [], []
+            for spk in ("Stratified_80_20", "LeaveRegimeOut_3fold", "LeaveAngleOut_3fold"):
+                rec = pm_b[spk]["overall"][m]
+                rn.append(rec["overall_mean"])
+                rs.append(f"{rec['overall_mean']:.2f}\\%")
+                rn.append(float("nan"))
+                rs.append("Ref." if m == "GBM-SV-MS" else f"{rec['diff_vs_sv_mean']:+.2f} [{rec['diff_ci_lo']:+.2f}, {rec['diff_ci_hi']:+.2f}]")
+            rn.append(float("nan"))
+            rs.append(f"{pm_b['Stratified_80_20']['overall'][m]['mag_per_k_mean']:.3f}")
+            m9_nums.append(rn)
+            m9_strs.append(rs)
+        m9_bstrs = _bold_min_cols(m9_nums, m9_strs)
+
+        mh_b = perseus_mag["mh_certification_36cell_split0"]
+        mh_y = perseus_mag["mh_certification_yi_all_189"]
+
+        t9 = [
+            "% Auto-generated metric-space Magnitude regularisation, Magnitude Homology & cross-mesh coreset table",
+            "\\begin{table*}[htbp]",
+            "\\centering",
+            "\\scriptsize",
+            (
+                "\\caption{Metric-space Magnitude regularisation, integral Hepworth--Willerton Magnitude Homology (\\texttt{perseus.magnitude}), and heterogeneous-mesh CFD coresets. "
+                "(a) BeLuVa 36-cell comparison vs \\texttt{GBM-SV-MS} (95\\% scenario-clustered block-bootstrap CIs; 18 unadjusted comparisons; \\texttt{Mag(0.15,t=1.5)} improves all 3 protocols with CIs $<0$). "
+                "(b) External \\citet{yi2026pigbarn} 9-task wind tunnel (fixed canonical $\\lambda_{\\mathrm{mag}}=0.15$, zero tuning) and BeLuVa 3D $k=10$ mounting zones / \\NHthree stress. "
+                f"(c) True heterogeneous-mesh multi-barn pooled coreset (\\texttt{{LW2}} 659k + \\texttt{{LW3}} 992k + \\texttt{{LW4}} 1.33M voxels; 193 train $\\to$ 49 held-out, 20 splits; \\texttt{{perseus.magnitude}} Euler match: {mh_b['GBM-SV-MS']['n_euler_exact_match']}/36 BeLuVa + {mh_y['GBM-SV-MS']['n_euler_exact_match']}/189 Yi, 0 torsion).}}"
+            ),
+            "\\label{tab:perseus_magnitude}",
+            "\\resizebox{\\textwidth}{!}{%",
+            "\\begin{tabular}{l rrrrrrr}",
+            "\\toprule",
+            "\\multicolumn{8}{c}{(a) BeLuVa 36-Cell Warm-Started Magnitude vs Non-Magnitude Diversity Controls (Rel MAE \\% \\& Paired $\\Delta$ vs SV)} \\\\",
+            "Variant & 80/20 Mean & 80/20 $\\Delta$ [95\\% CI] & LRO Mean & LRO $\\Delta$ [95\\% CI] & LAO Mean & LAO $\\Delta$ [95\\% CI] & Mag/$k$ \\\\",
+            "\\midrule",
+        ]
+        for m, row in zip(t9_rows, m9_bstrs):
+            t9.append(f"\\texttt{{{m}}} & " + " & ".join(row) + " \\\\")
+
+        t9.extend([
+            "\\midrule",
+            "\\multicolumn{8}{c}{(b) External \\citet{yi2026pigbarn} 9 Tasks (Zero Dataset Tuning) \\& BeLuVa 3D $k=10$ Mounting Zones / \\NHthree Stress} \\\\",
+            "Benchmark Domain & \\texttt{GBM-SV-MS} & \\texttt{Mag(0.15)} & \\texttt{Mag(0.15,t=1.5)} & \\texttt{DPP(0.15)} & \\texttt{Riesz(0.15)} & \\multicolumn{2}{r}{Paired $\\Delta$ [95\\% CI] / Notes} \\\\",
+            "\\midrule",
+        ])
+
+        m_b_cols = ["GBM-SV-MS", "GBM-SV-Mag(0.15)", "GBM-SV-Mag(0.15,t=1.5)", "GBM-SV-DPP(0.15)", "GBM-SV-Riesz(0.15)"]
+        for fk, flbl in [("LOCO_6fold", "Yi 9-Task LOCO (6-fold)"), ("L2CO_15fold", "Yi 9-Task L2CO (15-fold)")]:
+            vals = [pm_y[fk][m]["mean"] for m in m_b_cols]
+            best = min(vals)
+            fvals = [f"\\textbf{{{v:.2f}\\%}}" if abs(v - best) < 1e-6 else f"{v:.2f}\\%" for v in vals]
+            m15 = pm_y[fk]["GBM-SV-Mag(0.15)"]
+            note = f"Mag(0.15): {m15['diff_vs_sv_mean']:+.2f} [{m15['diff_ci_lo']:+.2f}, {m15['diff_ci_hi']:+.2f}] ({m15['wins_vs_sv']}/9; \\#1 vs Tab.~5)"
+            t9.append(f"{flbl} & " + " & ".join(fvals) + f" & \\multicolumn{{2}}{{r}}{{{note}}} \\\\")
+
+        def _tri_fmt(keys: List[str], mname: str, src_map: Dict) -> Tuple[float, float, float]:
+            return (
+                src_map[keys[0]][mname]["abs_mean"],
+                src_map[keys[1]][mname]["abs_mean"],
+                src_map[keys[2]][mname]["abs_mean"],
+            )
+
+        def _fmt_triples(triples: List[Tuple[float, float, float]]) -> List[str]:
+            bests = [min(t[j] for t in triples) for j in range(3)]
+            out_s = []
+            for t in triples:
+                out_s.append(" / ".join(f"\\textbf{{{t[j]:.2f}}}" if abs(t[j] - bests[j]) < 1e-6 else f"{t[j]:.2f}" for j in range(3)))
+            return out_s
+
+        for zkey, zlbl in [
+            ("overhead", "BeLuVa 3D Overhead (80/20 / LRO / LAO)"),
+            ("overhead_truss", "BeLuVa 3D 5.7\\,m Truss (80/20 / LRO / LAO)"),
+        ]:
+            spks = [f"{zkey}__Stratified_80_20", f"{zkey}__LeaveRegimeOut_3fold", f"{zkey}__LeaveAngleOut_3fold"]
+            ft = _fmt_triples([_tri_fmt(spks, m, pm_z) for m in m_b_cols])
+            lao_m = pm_z[spks[2]]["GBM-SV-Mag(0.15)"]
+            lro_m = pm_z[spks[1]]["GBM-SV-Mag(0.15)"]
+            note = (
+                f"Mag(0.15) LAO: {lao_m['mean']:+.2f} [{lao_m['ci_lo']:+.2f}, {lao_m['ci_hi']:+.2f}] ({lao_m['wins']}/{lao_m['n']})"
+                if zkey == "overhead_truss"
+                else f"Mag(0.15) LRO: {lro_m['mean']:+.2f} [{lro_m['ci_lo']:+.2f}, {lro_m['ci_hi']:+.2f}] ({lro_m['wins']}/{lro_m['n']})"
+            )
+            t9.append(f"{zlbl} & " + " & ".join(ft) + f" & \\multicolumn{{2}}{{r}}{{{note}}} \\\\")
+
+        nh3_keys = ["nh3__clean", "nh3__jitter_1.0", "nh3__dropout_2"]
+        ft_n = _fmt_triples([_tri_fmt(nh3_keys, m, pm_z) for m in m_b_cols])
+        t9.append("BeLuVa 3D $k=10$ NH$_3$ (Clean / Jit1m / Drop2) & " + " & ".join(ft_n) + " & \\multicolumn{2}{r}{10 splits (all CIs span 0)} \\\\")
+
+        t9.extend([
+            "\\midrule",
+            (
+                "\\multicolumn{8}{c}{(c) Heterogeneous-Mesh Multi-Barn Pooled Coreset (\\texttt{LW2+LW3+LW4}: 659k / 992k / 1.33M Voxels; Full CO$_2$ = "
+                f"{pm_hm['CO2']['m=20']['Full-Train']['mean']:.2f}\\%, NH$_3$ = {pm_hm['NH3']['m=20']['Full-Train']['mean']:.2f}\\%)" + "} \\\\"
+            ),
+            "Gas \\& Budget $m$ & \\texttt{Perseus-FPS} & \\texttt{Perseus-KMed} & \\texttt{Resamp-PCA-FPS} & \\texttt{Random-Sub} & Barns & FPS $\\Delta$ vs Rand & FPS $\\Delta$ vs Resamp-PCA \\\\",
+            "\\midrule",
+        ])
+        hm_order = ["Perseus-FPS", "Perseus-KMedoids", "Resampled-Voxel-PCA-FPS", "Random-Sub"]
+        for gas, glbl in [("CO2", "3D CO$_2$"), ("NH3", "3D NH$_3$")]:
+            for mb in (6, 10, 15, 20):
+                rec = pm_hm[gas][f"m={mb}"]
+                vals = [rec[cm]["mean"] for cm in hm_order]
+                best = min(vals)
+                fvals = [f"\\textbf{{{v:.2f}\\%}}" if abs(v - best) < 1e-6 else f"{v:.2f}\\%" for v in vals]
+                dr = rec["Perseus-FPS"]["diff_vs_rand"]
+                dp = rec["Perseus-FPS"]["diff_vs_resampled_pca"]
+                barns = f"{rec['Perseus-FPS']['n_barns_covered_mean']:.2f}/3"
+                t9.append(
+                    f"{glbl} $m = {mb}$ & "
+                    + " & ".join(fvals)
+                    + f" & {barns} & {dr['mean']:+.2f} [{dr['ci_lo']:+.2f}, {dr['ci_hi']:+.2f}] & {dp['mean']:+.2f} [{dp['ci_lo']:+.2f}, {dp['ci_hi']:+.2f}] \\\\"
+                )
+        t9.extend(["\\bottomrule", "\\end{tabular}%", "}", "\\end{table*}"])
+        with open(os.path.join(tab_dir, "table_perseus_magnitude.tex"), "w") as f:
+            f.write("\n".join(t9) + "\n")
+
+    n_tabs = 7 + int(perseus_tda is not None) + int(perseus_mag is not None and "perseus_magnitude" in stats)
+    print(f"  Saved all {n_tabs} LaTeX tables cleanly (100% programmatic from JSONs).", flush=True)
 
 
 def main():
@@ -2133,10 +2671,11 @@ def main():
     parser.add_argument("--tab-dir", default=os.environ.get("GBM_TAB_DIR", "manuscript/tables"))
     parser.add_argument("--npz-dir", default=os.environ.get("GBM_CFD_NPZ_DIR", "data/cfd_npz"))
     parser.add_argument("--manifest", default=os.environ.get("GBM_MANIFEST_PATH", "data/beluva_manifest.json"))
-    parser.add_argument("--only-tables", action="store_true", help="Regenerate all 8 LaTeX tables from archived JSONs without matplotlib.")
+    parser.add_argument("--only-tables", action="store_true", help="Regenerate all 9 LaTeX tables from archived JSONs without matplotlib.")
     parser.add_argument("--only-fig67-tables", action="store_true", help="Regenerate Fig. 6, Fig. 7, stats_summary.json, and all tables without CFD NPZs.")
     parser.add_argument("--only-fig367-tables", action="store_true", help="Regenerate Figs. 3, 6, 7, stats_summary.json, and all tables without CFD NPZs.")
-    parser.add_argument("--only-fig8-tables", action="store_true", help="Regenerate Fig. 8, stats_summary.json, and all 8 tables without CFD NPZs.")
+    parser.add_argument("--only-fig8-tables", action="store_true", help="Regenerate Fig. 8, stats_summary.json, and all tables without CFD NPZs.")
+    parser.add_argument("--only-fig89-tables", action="store_true", help="Regenerate Figs. 8-9, stats_summary.json, and all 9 tables without CFD NPZs.")
     args = parser.parse_args()
 
     with open(os.path.join(args.results_dir, "pilot_beluva.json")) as f:
@@ -2151,9 +2690,20 @@ def main():
     supp = json.load(open(supp_path)) if os.path.exists(supp_path) else None
     tda_path = os.path.join(args.results_dir, "pilot_perseus_tda.json")
     perseus_tda = json.load(open(tda_path)) if os.path.exists(tda_path) else None
+    mag_path = os.path.join(args.results_dir, "pilot_perseus_magnitude.json")
+    perseus_mag = json.load(open(mag_path)) if os.path.exists(mag_path) else None
 
-    stats = compute_stats_summary(beluva, supp=supp, B=1000, seed=42, perseus_tda=perseus_tda)
-    if args.only_fig8_tables:
+    stats = compute_stats_summary(beluva, supp=supp, B=1000, seed=42, perseus_tda=perseus_tda, perseus_mag=perseus_mag)
+    if args.only_fig89_tables:
+        os.makedirs(args.results_dir, exist_ok=True)
+        os.makedirs(args.fig_dir, exist_ok=True)
+        with open(os.path.join(args.results_dir, "stats_summary.json"), "w") as f:
+            json.dump(stats, f, indent=2)
+        if perseus_tda is not None:
+            make_fig8(perseus_tda, stats, args.fig_dir)
+        if perseus_mag is not None:
+            make_fig9(perseus_mag, stats, beluva, exper, args.fig_dir)
+    elif args.only_fig8_tables:
         os.makedirs(args.results_dir, exist_ok=True)
         os.makedirs(args.fig_dir, exist_ok=True)
         with open(os.path.join(args.results_dir, "stats_summary.json"), "w") as f:
@@ -2170,6 +2720,8 @@ def main():
         make_fig7(exper, beluva, args.fig_dir)
         if perseus_tda is not None:
             make_fig8(perseus_tda, stats, args.fig_dir)
+        if perseus_mag is not None:
+            make_fig9(perseus_mag, stats, beluva, exper, args.fig_dir)
     elif args.only_fig67_tables:
         os.makedirs(args.results_dir, exist_ok=True)
         os.makedirs(args.fig_dir, exist_ok=True)
@@ -2179,6 +2731,8 @@ def main():
         make_fig7(exper, beluva, args.fig_dir)
         if perseus_tda is not None:
             make_fig8(perseus_tda, stats, args.fig_dir)
+        if perseus_mag is not None:
+            make_fig9(perseus_mag, stats, beluva, exper, args.fig_dir)
     elif not args.only_tables:
         os.makedirs(args.results_dir, exist_ok=True)
         os.makedirs(args.fig_dir, exist_ok=True)
@@ -2195,8 +2749,13 @@ def main():
         make_fig7(exper, beluva, args.fig_dir)
         if perseus_tda is not None:
             make_fig8(perseus_tda, stats, args.fig_dir)
+        if perseus_mag is not None:
+            make_fig9(perseus_mag, stats, beluva, exper, args.fig_dir)
 
-    write_latex_tables(beluva, ablation, exper, stress, stats, args.tab_dir, supp=supp, perseus_tda=perseus_tda)
+    write_latex_tables(
+        beluva, ablation, exper, stress, stats, args.tab_dir,
+        supp=supp, perseus_tda=perseus_tda, perseus_mag=perseus_mag,
+    )
     print("GENERATION_DONE", flush=True)
 
 

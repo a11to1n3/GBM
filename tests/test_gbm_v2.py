@@ -640,12 +640,12 @@ def test_perseus_coreset_and_weights_from_barcodes():
     assert len({0, 1, 2, 3}.intersection(set(c_idx.tolist()))) >= 1
 
 
-def test_cli_design_with_morse_flags_and_version_211(tmp_path, capsys):
+def test_cli_design_with_morse_flags_and_version_220(tmp_path, capsys):
     import pandas as pd
     import gbm
     from gbm.cli import main as cli_main
 
-    assert gbm.__version__ == "2.1.1"
+    assert gbm.__version__ == "2.2.0"
     assert isinstance(gbm.has_perseus(), bool)
 
     xs = np.linspace(-8.0, 8.0, 6, dtype=np.float32)
@@ -824,3 +824,213 @@ def test_cli_design_zero_heldout_mask_leakage_and_options(tmp_path, monkeypatch,
     assert rc_abs == 2
     assert "Traceback" not in captured.err and "Traceback" not in captured.out
     assert not no_out.exists()
+
+
+def test_metric_magnitude_and_schur_complement_parity():
+    from scipy.spatial.distance import pdist, squareform
+    from gbm.methods import _mag_pool_precompute
+    from gbm.topology import auto_magnitude_scale, compute_metric_magnitude, normalize_unit_coords
+
+    assert compute_metric_magnitude(np.empty((0, 3))) == 0.0
+    m1 = compute_metric_magnitude(np.array([[0.2, 0.3, 0.4]]))
+    assert np.isclose(m1, 1.0 / (1.0 + 1e-9), atol=1e-12)
+
+    rng = np.random.default_rng(123)
+    raw = rng.uniform(-5.0, 15.0, size=(40, 3))
+    cn = normalize_unit_coords(raw)
+    assert np.all(cn >= 0.0) and np.all(cn <= 1.0)
+    k = 7
+    t_scale = auto_magnitude_scale(cn, k=k, t_mult=1.0)
+    assert t_scale > 0.0
+
+    occ = [0, 2, 5, 9, 13, 18]
+    cands = [1, 7, 14, 22, 31, 39]
+    eps = 1e-9
+    for kind in ("mag", "dpp", "riesz"):
+        st = _mag_pool_precompute(cn[occ], t_scale=t_scale, diag_eps=eps, diversity_kind=kind)
+        others = cn[occ]
+        diff_x = cn[cands, None, :] - others[None, :, :]
+        dists = np.sqrt(np.sum(diff_x * diff_x, axis=2))
+        if kind in ("mag", "dpp"):
+            v_mat = np.exp(-t_scale * dists)
+            quad = np.sum((v_mat @ st["z_inv"]) * v_mat, axis=1)
+            s_x = np.maximum((1.0 + eps) - quad, 0.5 * eps)
+            if kind == "mag":
+                num = 1.0 - (v_mat @ st["z1"])
+                schur_vals = 1.0 - (st["mag_a"] + (num * num) / s_x) / float(k)
+            else:
+                schur_vals = -(st["ld_a"] + np.log(s_x)) / float(k)
+        else:
+            schur_vals = (st["riesz_a"] + np.sum(1.0 / np.maximum(dists, 1e-3), axis=1)) * (
+                2.0 / float(k * (k - 1))
+            ) * 0.1
+
+        for ci_pos, ci in enumerate(cands):
+            full_idx = occ + [ci]
+            pts = cn[full_idx]
+            if kind == "mag":
+                exact = 1.0 - compute_metric_magnitude(pts, t_scale=t_scale, diag_eps=eps) / float(k)
+            elif kind == "dpp":
+                z_f = np.exp(-t_scale * squareform(pdist(pts))) + eps * np.eye(k)
+                _, ld_f = np.linalg.slogdet(z_f)
+                exact = -float(ld_f) / float(k)
+            else:
+                exact = float(np.mean(1.0 / np.maximum(pdist(pts), 1e-3))) * 0.1
+            assert abs(float(schur_vals[ci_pos]) - exact) < 1e-12
+
+
+def test_solve_bcd_magnitude_exact_descent_and_controls():
+    from gbm.covers import build_soft_voronoi_cover
+    from gbm.methods import prepare_objective, solve_bcd, solve_bcd_magnitude
+
+    rng = np.random.default_rng(77)
+    xs = np.linspace(0.0, 20.0, 12, dtype=np.float32)
+    zs = np.linspace(0.0, 10.0, 8, dtype=np.float32)
+    X, Z = np.meshgrid(xs, zs, indexing="ij")
+    coords = np.column_stack([X.ravel(), Z.ravel()])
+    N = len(coords)
+    C = (1.5 + 0.4 * np.sin(0.3 * coords[:, 0])[None, :] + 0.1 * rng.normal(size=(12, N))).astype(np.float32)
+    mu = C.mean(axis=1, dtype=np.float64)
+    M, target = prepare_objective(C, mu, objective="rel")
+    pools = build_soft_voronoi_cover(coords, k=5, overlap_pct=50.0, seed=0)
+
+    sel_sv, info_sv = solve_bcd(M, target, coords, pools, force_cpu=True)
+    sel_z, info_z = solve_bcd_magnitude(M, target, coords, pools, lam_mag=0.0, force_cpu=True)
+    assert np.array_equal(sel_sv, sel_z)
+
+    for kind in ("mag", "dpp", "riesz"):
+        _, info_w0 = solve_bcd_magnitude(
+            M,
+            target,
+            coords,
+            pools,
+            lam_mag=0.15,
+            diversity_kind=kind,
+            warm_start_sel=sel_sv,
+            max_sweeps=0,
+            force_cpu=True,
+        )
+        sel_m, info_m = solve_bcd_magnitude(
+            M,
+            target,
+            coords,
+            pools,
+            lam_mag=0.15,
+            diversity_kind=kind,
+            warm_start_sel=sel_sv,
+            force_cpu=True,
+        )
+        assert len(sel_m) == 5 and len(set(sel_m.tolist())) == 5
+        assert info_m["hit_cap"] == 0
+        assert info_m["train_loss"] <= info_w0["train_loss"] + 1e-12
+        assert info_m["data_loss"] >= info_sv["train_loss"] - 1e-12
+        assert abs(info_m["train_loss"] - (info_m["data_loss"] + 0.15 * info_m["mag_penalty"])) < 1e-12
+        if kind == "mag":
+            # Re-evaluating on near-zero float32 objective preserves float64 monotonic descent
+            u_m = np.array([[4, -9, 10, -2, -1, 3], [5, -6, 12, -3, -2, 5]], dtype=np.float64)
+            M_nz = (1.0 + u_m * (2.0 ** -24)).astype(np.float32)
+            t_nz = np.ones(2, dtype=np.float32)
+            c_nz = np.column_stack([np.linspace(0.0, 1.0, 6), np.linspace(0.0, 0.2, 6)]).astype(np.float32)
+            p_nz = [np.array([0, 3], dtype=np.int32), np.array([1, 4], dtype=np.int32), np.array([2, 5], dtype=np.int32)]
+            _, info_nz0 = solve_bcd_magnitude(
+                M_nz, t_nz, c_nz, p_nz, lam_mag=0.15, warm_start_sel=np.array([0, 1, 2]), max_sweeps=0, force_cpu=True
+            )
+            q_nz, info_nz = solve_bcd_magnitude(
+                M_nz, t_nz, c_nz, p_nz, lam_mag=0.15, warm_start_sel=np.array([0, 1, 2]), force_cpu=True
+            )
+            assert len(set(q_nz.tolist())) == 3 and info_nz["hit_cap"] == 0
+            assert info_nz["train_loss"] <= info_nz0["train_loss"] + 1e-15
+
+
+def test_magnitude_homology_guard_or_exact_decategorification(monkeypatch):
+    from gbm.topology import compute_magnitude_homology, has_perseus_magnitude
+
+    pts = np.array(
+        [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0], [0.5, 0.5], [2.2, 0.4]],
+        dtype=np.float64,
+    )
+    if has_perseus_magnitude():
+        res = compute_magnitude_homology(pts, threshold=0.45, lmax=3, normalize=True)
+        assert res["n_vertices"] == 6
+        assert res["mh_00"] == 6
+        assert res["mh_11"] == 2 * res["n_edges"]
+        assert res["euler_exact_match"] is True
+
+    monkeypatch.setitem(sys.modules, "perseus", None)
+    assert has_perseus_magnitude() is False
+    try:
+        compute_magnitude_homology(pts)
+        raise AssertionError("Expected ImportError when perseus is unavailable")
+    except ImportError:
+        pass
+
+
+def test_cli_design_magnitude_reg_and_zero_leakage(tmp_path, monkeypatch, capsys):
+    from gbm import cli
+
+    xs = np.linspace(-8.0, 8.0, 6, dtype=np.float32)
+    ys = np.linspace(1.5, 8.5, 5, dtype=np.float32)
+    zs = np.linspace(-10.0, 10.0, 6, dtype=np.float32)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    cx, cy, cz = X.ravel(), Y.ravel(), Z.ravel()
+
+    rng = np.random.default_rng(19)
+    fields = [4e-5 + 1e-5 * np.cos(0.25 * cx + 0.1 * cz + s) + 1e-6 * rng.normal(size=len(cx)) for s in range(4)]
+    files = []
+    for s, c in enumerate(fields):
+        p = tmp_path / f"mag_{s}.csv"
+        pd.DataFrame({
+            "X": cx,
+            "Y": cy,
+            "Z": cz,
+            "Carbon": c,
+            "Interior": np.ones(len(cx), dtype=int),
+        }).to_csv(p, index=False)
+        files.append(p)
+
+    # Works even without perseus-tda installed
+    monkeypatch.setitem(sys.modules, "perseus", None)
+    fold_fits_clean = []
+    orig_fit = cli._fit_design_layout
+
+    def _trace(*args, **kwargs):
+        sel, info = orig_fit(*args, **kwargs)
+        fold_fits_clean.append((len(args[3]), args[3][sel].copy()))
+        return sel, info
+
+    monkeypatch.setattr(cli, "_fit_design_layout", _trace)
+    out_csv = tmp_path / "mag_layout.csv"
+    rc = cli.main([
+        "design", "--scenarios", *[str(x) for x in files], "--conc-col", "Carbon",
+        "--interior-col", "Interior", "--k", "4", "--zone", "overhead",
+        "--magnitude-reg", "0.15", "--out-csv", str(out_csv),
+    ])
+    assert rc == 0
+    out_txt = capsys.readouterr().out
+    assert "magnitude=" in out_txt and "mag_per_k=" in out_txt and "loso_cv_rel_mae=" in out_txt
+    out_df = pd.read_csv(out_csv)
+    assert len(out_df) == 4 and bool((out_df["Y_m"] >= 3.0 - 1e-3).all())
+
+    # Flip one overhead-feasible interior bit in scenario 0 -> fold 0 (which holds out scenario 0) must stay bit-identical
+    alt = tmp_path / "mag_0_flipped.csv"
+    intr = np.ones(len(cx), dtype=int)
+    oh_cand = int(np.flatnonzero((cy >= 4.0) & (cy <= 7.0) & (np.abs(cx) <= 3.0))[0])
+    intr[oh_cand] = 0
+    pd.DataFrame({"X": cx, "Y": cy, "Z": cz, "Carbon": fields[0], "Interior": intr}).to_csv(alt, index=False)
+    fold_fits_flip = []
+
+    def _trace2(*args, **kwargs):
+        sel, info = orig_fit(*args, **kwargs)
+        fold_fits_flip.append((len(args[3]), args[3][sel].copy()))
+        return sel, info
+
+    monkeypatch.setattr(cli, "_fit_design_layout", _trace2)
+    rc2 = cli.main([
+        "design", "--scenarios", str(alt), *[str(x) for x in files[1:]], "--conc-col", "Carbon",
+        "--interior-col", "Interior", "--k", "4", "--zone", "overhead",
+        "--magnitude-reg", "0.15", "--out-csv", str(tmp_path / "mag_layout2.csv"),
+    ])
+    assert rc2 == 0
+    assert fold_fits_flip[0][0] < fold_fits_clean[0][0]
+    assert fold_fits_clean[1][0] == fold_fits_flip[1][0]
+    assert np.array_equal(fold_fits_clean[1][1], fold_fits_flip[1][1])

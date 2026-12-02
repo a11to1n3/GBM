@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """GBM Quickstart Example (Python script version — v0.1 legacy 2D compatibility wrapper).
 
-For the full v2.1.1 multi-scenario 3D barn workflow with physical mounting clearances,
+For the full v2.2.0 multi-scenario 3D barn workflow with physical mounting clearances,
 joint CO2+NH3 manifolds, and held-out CV, see examples/barn_sensor_placement_workflow.py
 or the `gbm design` CLI. No external CFD files or PyTorch required on CPU.
 """

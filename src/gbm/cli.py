@@ -1,4 +1,4 @@
-"""GBM command-line interface (v2.1.0): single-field smoke run & multi-scenario barn design.
+"""GBM command-line interface (v2.2.0): single-field smoke run & multi-scenario barn design.
 
 Subcommands
 -----------
@@ -9,8 +9,9 @@ Subcommands
   barn mounting zones (`full`, `overhead`, `overhead_4m_alley`, `overhead_truss`,
   `overhead_truss_alley`, `roof_near`, `animal`), optional multi-gas concatenation
   (`--conc-col CO2,NH3`), wind-rose / Perseus topological scenario weights, Discrete Morse
-  extremality pruning & regularization (`--morse-prune-pct`, `--morse-reg`), dropout &
-  tubing routing estimate, and direct CSV export.
+  extremality pruning & regularisation (`--morse-prune-pct`, `--morse-reg`), metric-space
+  Magnitude regularisation & optional Perseus Magnitude Homology telemetry (`--magnitude-reg`,
+  `--magnitude-scale-mult`), dropout & tubing routing estimate, and direct CSV export.
 """
 from __future__ import annotations
 
@@ -27,8 +28,19 @@ from scipy.spatial.distance import pdist, squareform
 
 from .covers import build_soft_voronoi_cover
 from .geometry import compute_metrics
-from .methods import prepare_objective, prune_pools_by_morse, run_method, solve_bcd_morse
-from .topology import compute_graph_morse_extremality, compute_topological_scenario_weights
+from .methods import (
+    prepare_objective,
+    prune_pools_by_morse,
+    run_method,
+    solve_bcd_magnitude,
+    solve_bcd_morse,
+)
+from .topology import (
+    compute_graph_morse_extremality,
+    compute_magnitude_homology,
+    compute_topological_scenario_weights,
+    has_perseus_magnitude,
+)
 
 KNOWN_METHODS = [
     "GBM-SV-MS",
@@ -303,8 +315,29 @@ def _fit_design_layout(
     seed: int,
     morse_prune_pct: float = 0.0,
     morse_reg: float = 0.0,
+    magnitude_reg: float = 0.0,
+    magnitude_scale_mult: float = 1.0,
 ) -> Tuple[np.ndarray, Dict[str, object]]:
-    """Dispatch sensor design optimization with optional Graph-Morse stability."""
+    """Dispatch sensor design optimization with optional Graph-Morse or Magnitude regularisation."""
+    if float(magnitude_reg) > 0.0:
+        if float(morse_reg) > 0.0 or float(morse_prune_pct) > 0.0:
+            raise ValueError("Cannot combine --magnitude-reg with --morse-reg or --morse-prune-pct.")
+        if method != "GBM-SV-MS":
+            raise ValueError("--magnitude-reg requires --method GBM-SV-MS in gbm design.")
+        proj = coords[:, [0, 2]] if (dim.upper() == "3D" and coords.shape[1] == 3) else coords
+        pools = build_soft_voronoi_cover(proj, k=k, overlap_pct=50.0, seed=seed)
+        M, target = prepare_objective(c_fit, mu_fit, objective="rel")
+        return solve_bcd_magnitude(
+            M,
+            target,
+            coords,
+            pools,
+            lam_mag=float(magnitude_reg),
+            t_mult=float(magnitude_scale_mult),
+            n_starts=3,
+            max_sweeps=15,
+        )
+
     if float(morse_prune_pct) <= 0.0 and float(morse_reg) <= 0.0:
         return run_method(method, c_fit, mu_fit, coords, k=k, dim=dim, lw=lw, seed=seed)
 
@@ -351,7 +384,7 @@ def _fit_design_layout(
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="gbm",
-        description="Spatially stratified multi-scenario sensor placement CLI (v2.1.1) for ventilated livestock buildings",
+        description="Spatially stratified multi-scenario sensor placement CLI (v2.2.0) for ventilated livestock buildings",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -417,6 +450,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         default=0.0,
         help="Discrete Morse extremality regularization weight lambda >= 0 in BCD objective (0 disables)",
     )
+    p_des.add_argument(
+        "--magnitude-reg",
+        type=float,
+        default=0.0,
+        help="Metric-space Magnitude regularisation weight lambda >= 0 in BCD objective (0 disables; e.g. 0.15)",
+    )
+    p_des.add_argument(
+        "--magnitude-scale-mult",
+        type=float,
+        default=1.0,
+        help="Scale multiplier for automatic Magnitude length-scale t (default 1.0)",
+    )
     p_des.add_argument("--no-cv", action="store_true", help="Skip Leave-One-Scenario-Out cross-validation check")
     p_des.add_argument("--seed", type=int, default=0)
     p_des.add_argument("--out-csv", default=None, help="Optional path to export installable sensor coordinates CSV")
@@ -456,6 +501,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         else:
             sc_weights = None
             scenario_paths = sorted(scenario_paths)
+
+        if float(args.magnitude_reg) < 0.0:
+            raise ValueError(f"--magnitude-reg must be >= 0, got {args.magnitude_reg}")
+        if float(args.magnitude_scale_mult) <= 0.0:
+            raise ValueError(f"--magnitude-scale-mult must be > 0, got {args.magnitude_scale_mult}")
+        if float(args.magnitude_reg) > 0.0 and float(args.morse_reg) > 0.0:
+            raise ValueError("Cannot combine --magnitude-reg and --morse-reg simultaneously.")
+        if float(args.magnitude_reg) > 0.0 and float(args.morse_prune_pct) > 0.0:
+            raise ValueError("Cannot combine --magnitude-reg and --morse-prune-pct simultaneously.")
+        if float(args.magnitude_reg) > 0.0 and args.method != "GBM-SV-MS":
+            raise ValueError("--magnitude-reg requires --method GBM-SV-MS in gbm design.")
 
         try:
             if float(args.perseus_weights) != 0.0:
@@ -542,6 +598,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 seed=args.seed,
                 morse_prune_pct=args.morse_prune_pct,
                 morse_reg=args.morse_reg,
+                magnitude_reg=args.magnitude_reg,
+                magnitude_scale_mult=args.magnitude_scale_mult,
             )
 
             # Evaluate in-sample error AND Leave-One-Scenario-Out / 10-fold CV error when n_scenarios >= 2
@@ -615,6 +673,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                         seed=args.seed,
                         morse_prune_pct=args.morse_prune_pct,
                         morse_reg=args.morse_reg,
+                        magnitude_reg=args.magnitude_reg,
+                        magnitude_scale_mult=args.magnitude_scale_mult,
                     )
                     raw_sel_cv = np.flatnonzero(zone_mask_tr)[sel_cv]
                     for s in te_s:
@@ -650,11 +710,23 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(f"[gbm design] error: {exc}", file=sys.stderr)
             return 2
 
+        mag_tag = (
+            f" magnitude={float(info['magnitude']):.3f} mag_per_k={float(info['mag_per_k']):.3f}"
+            if float(args.magnitude_reg) > 0.0 and "magnitude" in info
+            else ""
+        )
         print(
             f"method={args.method} zone={args.zone} k={args.k} n_scenarios={n_sc} interior={n_interior} feasible={len(coords)} "
             f"in_sample_rel_mae={overall_in['rel_mae_pct']:.2f}% loso_cv_rel_mae={loso_overall_str} "
-            f"p95={overall_in['rel_p95_pct']:.2f}% drop1={d1:.2f}% drop2={d2:.2f}%"
+            f"p95={overall_in['rel_p95_pct']:.2f}% drop1={d1:.2f}% drop2={d2:.2f}%{mag_tag}"
         )
+        if float(args.magnitude_reg) > 0.0 and has_perseus_magnitude():
+            mh = compute_magnitude_homology(coords[sel], lmax=3, normalize=True)
+            print(
+                f"  perseus.magnitude (l<=3): MH_00={mh['mh_00']} MH_11={mh['mh_11']} "
+                f"off_diag={mh['off_diagonal_rank']} torsion={mh['n_torsion_groups']} "
+                f"euler_ok={mh['euler_exact_match']}"
+            )
         for ci, col in enumerate(conc_cols):
             sl = slice(ci * n_sc, (ci + 1) * n_sc)
             cm = compute_metrics(c_zone[sl], mu_full[sl], sel, gas="other")

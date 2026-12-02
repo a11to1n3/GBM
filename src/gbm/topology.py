@@ -25,8 +25,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from scipy.sparse import csr_matrix, diags
-from scipy.sparse.csgraph import connected_components, dijkstra
+from scipy.sparse.csgraph import connected_components, dijkstra, shortest_path
 from scipy.sparse.linalg import eigsh
+from scipy.spatial.distance import pdist, squareform
 
 from .covers import measure_cover_overlap, split_intervals_overlap
 
@@ -41,6 +42,15 @@ def has_perseus() -> bool:
     except ImportError:
         return False
     return hasattr(perseus, "cubical") and hasattr(perseus, "flag")
+
+
+def has_perseus_magnitude() -> bool:
+    """Return True if ``perseus.magnitude`` (Hepworth--Willerton homology) is available."""
+    try:
+        import perseus  # type: ignore[import-not-found]
+    except ImportError:
+        return False
+    return hasattr(perseus, "magnitude")
 
 
 def _require_perseus() -> Any:
@@ -1236,3 +1246,204 @@ def build_intrinsic_geodesic_mapper_cover(
         "frac_multi_pool": float(ov_stats["frac_multi_pool"]),
     }
     return pools, info
+
+
+def normalize_unit_coords(coords: np.ndarray) -> np.ndarray:
+    """Axis-normalise finite ``(N, d)`` spatial coordinates onto ``[0, 1]^d`` in ``float64``."""
+    arr = np.asarray(coords, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[0] == 0 or arr.shape[1] == 0:
+        raise ValueError(f"Expected non-empty 2D coordinate array, got shape {arr.shape}")
+    lo = np.min(arr, axis=0)
+    span = np.maximum(np.max(arr, axis=0) - lo, 1e-6)
+    return (arr - lo[None, :]) / span[None, :]
+
+
+def auto_magnitude_scale(
+    norm_coords: np.ndarray,
+    k: int,
+    t_mult: float = 1.0,
+    max_sample: int = 600,
+) -> float:
+    """Compute characteristic Euclidean Magnitude scale ``t`` on ``[0, 1]^d`` coordinates.
+
+    Uses ``t = t_mult * 2 / max(med_d / k^(1/d), 1e-3)`` where ``med_d`` is the median
+    pairwise distance across a deterministic subsample of up to ``max_sample`` points.
+    """
+    if float(t_mult) <= 0.0:
+        raise ValueError(f"t_mult must be > 0, got {t_mult}")
+    pts = np.asarray(norm_coords, dtype=np.float64)
+    if pts.ndim != 2 or pts.shape[1] == 0:
+        raise ValueError(f"Expected 2D norm_coords array, got shape {pts.shape}")
+    n = pts.shape[0]
+    if n < 2:
+        med_d = 1.0
+    else:
+        n_sub = min(n, max(2, int(max_sample)))
+        sub_idx = np.linspace(0, n - 1, n_sub, dtype=np.int64)
+        med_d = float(np.median(pdist(pts[sub_idx])))
+    d_eff = max(int(k), 1) ** (1.0 / float(pts.shape[1]))
+    return float(t_mult) * 2.0 / max(med_d / d_eff, 1e-3)
+
+
+def compute_metric_magnitude(
+    points: np.ndarray,
+    t_scale: Optional[float] = None,
+    diag_eps: float = 1e-9,
+    return_weights: bool = False,
+) -> Union[float, Tuple[float, np.ndarray]]:
+    """Compute Leinster metric-space Magnitude ``Mag_t(Q) = 1^T (Z(t) + eps I)^{-1} 1``.
+
+    By Meckes (2013), ``Z(t)_{ij} = exp(-t ||q_i - q_j||_2)`` is strictly positive definite
+    on finite subsets of Euclidean space for all ``t > 0``. Adding ``diag_eps > 0`` bounds
+    condition numbers uniformly on nearly coincident discrete grids.
+    """
+    pts = np.asarray(points, dtype=np.float64)
+    if pts.ndim != 2:
+        raise ValueError(f"Expected 2D point array, got shape {pts.shape}")
+    k = pts.shape[0]
+    eps = float(diag_eps)
+    if eps <= 0.0:
+        raise ValueError(f"diag_eps must be > 0, got {diag_eps}")
+    if k == 0:
+        empty = np.empty(0, dtype=np.float64)
+        return (0.0, empty) if return_weights else 0.0
+    if k == 1:
+        val = 1.0 / (1.0 + eps)
+        w1 = np.array([val], dtype=np.float64)
+        return (float(val), w1) if return_weights else float(val)
+
+    dists = squareform(pdist(pts))
+    if t_scale is None:
+        med_d = float(np.median(dists[np.triu_indices(k, 1)]))
+        t_eff = 2.0 / max(med_d, 1e-3)
+    else:
+        t_eff = float(t_scale)
+        if t_eff <= 0.0:
+            raise ValueError(f"t_scale must be > 0, got {t_scale}")
+
+    z_mat = np.exp(-t_eff * dists)
+    z_mat[np.diag_indices(k)] += eps
+    weights = np.linalg.solve(z_mat, np.ones(k, dtype=np.float64))
+    mag = float(np.sum(weights))
+    return (mag, weights) if return_weights else mag
+
+
+def compute_magnitude_homology(
+    points: np.ndarray,
+    threshold: Optional[float] = None,
+    lmax: int = 3,
+    normalize: bool = True,
+) -> Dict[str, Any]:
+    """Compute integral graph Magnitude Homology ``MH_{k,l}(G_tau; Z)`` via ``perseus.magnitude``.
+
+    Constructs the unweighted proximity graph ``G_tau`` connecting pairs ``(i, j)`` whose
+    (optionally unit-normalised) Euclidean distance satisfies ``||q_i - q_j||_2 <= tau``,
+    invokes Vidit Nanda's ``perseus.magnitude`` (Hepworth--Willerton homology over ``Z``),
+    and verifies the exact integer Hepworth--Willerton graded Euler-characteristic identity
+    ``sum_k (-1)^k rank(MH_{k,l}) == [q^l] 1^T Z_G(q)^{-1} 1`` through length ``lmax``.
+    """
+    perseus = _require_perseus()
+    if not hasattr(perseus, "magnitude"):
+        raise ImportError(
+            "perseus.magnitude is unavailable in the installed perseus-tda package; "
+            "Perseus >= 6.1.0 is required for integral Magnitude Homology."
+        )
+
+    pts_raw = np.asarray(points, dtype=np.float64)
+    if pts_raw.ndim != 2:
+        raise ValueError(f"Expected 2D point array, got shape {pts_raw.shape}")
+    k = pts_raw.shape[0]
+    l_hi = max(0, int(lmax))
+    if k == 0:
+        return {
+            "n_vertices": 0,
+            "n_edges": 0,
+            "threshold": 0.0,
+            "lmax": l_hi,
+            "mh_00": 0,
+            "mh_11": 0,
+            "diagonal_rank": 0,
+            "off_diagonal_rank": 0,
+            "n_torsion_groups": 0,
+            "euler_coeffs": [0] * (l_hi + 1),
+            "exact_series_coeffs": [0] * (l_hi + 1),
+            "euler_exact_match": True,
+            "seconds": 0.0,
+            "free_ranks": {},
+        }
+
+    pts = normalize_unit_coords(pts_raw) if (normalize and k >= 2) else pts_raw
+    if k == 1:
+        tau = 1.0 if threshold is None else float(threshold)
+        edges: List[Tuple[int, int]] = []
+    else:
+        dists = squareform(pdist(pts))
+        if threshold is None:
+            tau = float(np.median(dists[np.triu_indices(k, 1)]))
+        else:
+            tau = float(threshold)
+        iu, ju = np.triu_indices(k, 1)
+        keep = dists[iu, ju] <= tau + 1e-12
+        edges = [(int(iu[idx]), int(ju[idx])) for idx in np.flatnonzero(keep)]
+
+    res = perseus.magnitude(edges, n=k, directed=False, lmax=l_hi)
+    tbl = res.get("table", {})
+
+    free_ranks: Dict[str, int] = {}
+    diagonal_rank = 0
+    off_diagonal_rank = 0
+    n_torsion_groups = 0
+    for (kk, ll), info in tbl.items():
+        fr = int(info.get("free", 0))
+        if fr > 0:
+            free_ranks[f"{kk},{ll}"] = fr
+            if int(kk) == int(ll):
+                diagonal_rank += fr
+            else:
+                off_diagonal_rank += fr
+        tors = info.get("torsion", {})
+        if isinstance(tors, dict):
+            n_torsion_groups += len(tors)
+
+    euler_coeffs = [
+        int(sum(((-1) ** int(kk)) * int(info.get("free", 0)) for (kk, ll), info in tbl.items() if int(ll) == ll_idx))
+        for ll_idx in range(l_hi + 1)
+    ]
+
+    # Exact integer power-series inversion of Z_G(q) = I + sum_{m>=1} A_m q^m
+    if edges:
+        rows = [e[0] for e in edges] + [e[1] for e in edges]
+        cols = [e[1] for e in edges] + [e[0] for e in edges]
+        adj = csr_matrix((np.ones(len(rows), dtype=np.float64), (rows, cols)), shape=(k, k))
+        sp_dist = shortest_path(adj, directed=False, unweighted=True)
+    else:
+        sp_dist = np.full((k, k), np.inf, dtype=np.float64)
+        np.fill_diagonal(sp_dist, 0.0)
+
+    a_mats = {m: (sp_dist == float(m)).astype(np.int64) for m in range(1, l_hi + 1)}
+    s_series = [np.eye(k, dtype=np.int64)]
+    for ll_idx in range(1, l_hi + 1):
+        s_l = np.zeros((k, k), dtype=np.int64)
+        for m in range(1, ll_idx + 1):
+            s_l -= a_mats[m] @ s_series[ll_idx - m]
+        s_series.append(s_l)
+    exact_series_coeffs = [int(s_series[ll_idx].sum()) for ll_idx in range(l_hi + 1)]
+
+    mh_00 = int(tbl.get((0, 0), {}).get("free", 0))
+    mh_11 = int(tbl.get((1, 1), {}).get("free", 0))
+    return {
+        "n_vertices": int(k),
+        "n_edges": int(len(edges)),
+        "threshold": float(tau),
+        "lmax": int(l_hi),
+        "mh_00": mh_00,
+        "mh_11": mh_11,
+        "diagonal_rank": int(diagonal_rank),
+        "off_diagonal_rank": int(off_diagonal_rank),
+        "n_torsion_groups": int(n_torsion_groups),
+        "euler_coeffs": euler_coeffs,
+        "exact_series_coeffs": exact_series_coeffs,
+        "euler_exact_match": bool(euler_coeffs == exact_series_coeffs),
+        "seconds": float(res.get("seconds", 0.0)),
+        "free_ranks": free_ranks,
+    }

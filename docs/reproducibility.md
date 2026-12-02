@@ -1,4 +1,4 @@
-# Reproducibility Guide (`gbm` v2.1.1)
+# Reproducibility Guide (`gbm` v2.2.0)
 
 ## 1. Datasets
 
@@ -26,7 +26,7 @@ pip install -e ".[gpu,tda,plotting,dev]"
 g++ -O3 -std=c++17 -shared -fPIC experiments/v2/morse_h0_accel.cpp -o /tmp/libmorse_h0.so
 export GBM_MORSE_SO=/tmp/libmorse_h0.so
 
-# 1. CPU Unit Tests (25 synthetic checks, no raw CFD or perseus-tda required)
+# 1. CPU Unit Tests (29 synthetic checks, no raw CFD or perseus-tda required)
 PYTHONPATH=src pytest -v tests/test_gbm_v2.py
 
 # 2. Synthetic Quickstart & Barn Commissioning Workflow
@@ -69,15 +69,22 @@ PYTHONPATH=src python experiments/v2/perseus_topology_benchmark.py \
   --beluva-ref results/v2/pilot_beluva.json \
   --out results/v2/pilot_perseus_tda.json
 
-# 9. Regenerate Publication Tables Only (no raw CFD or matplotlib required; uses archived results/v2/*.json)
+# 9. Metric-Space Magnitude, Perseus Magnitude Homology & Heterogeneous-Mesh Coreset Benchmark (Blocks M1-M4)
+PYTHONPATH=src python experiments/v2/perseus_magnitude_benchmark.py \
+  --npz-dir data/cfd_npz --manifest data/beluva_manifest.json \
+  --yi-dir path/to/4.Concentration \
+  --beluva-ref results/v2/pilot_beluva.json \
+  --out results/v2/pilot_perseus_magnitude.json
+
+# 10. Regenerate Publication Tables Only (no raw CFD or matplotlib required; uses archived results/v2/*.json)
 PYTHONPATH=src python experiments/v2/generate_figures_and_tables.py \
   --only-tables --results-dir results/v2 --tab-dir manuscript/tables
 
-# 10. Regenerate Fig. 8, stats_summary.json & All 8 LaTeX Tables without raw CFD
+# 11. Regenerate Figs. 8-9, stats_summary.json & All 9 LaTeX Tables without raw CFD
 PYTHONPATH=src python experiments/v2/generate_figures_and_tables.py \
-  --only-fig8-tables --results-dir results/v2 --fig-dir manuscript/figures --tab-dir manuscript/tables
+  --only-fig89-tables --results-dir results/v2 --fig-dir manuscript/figures --tab-dir manuscript/tables
 
-# 11. Regenerate All 8 Figures + 8 LaTeX Tables + stats_summary.json (requires BeLuVa NPZs for Figs. 1 & 5)
+# 12. Regenerate All 9 Figures + 9 LaTeX Tables + stats_summary.json (requires BeLuVa NPZs for Figs. 1 & 5)
 PYTHONPATH=src python experiments/v2/generate_figures_and_tables.py \
   --results-dir results/v2 --fig-dir manuscript/figures --tab-dir manuscript/tables \
   --npz-dir data/cfd_npz --manifest data/beluva_manifest.json
