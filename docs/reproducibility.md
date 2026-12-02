@@ -1,4 +1,4 @@
-# Reproducibility Guide (`gbm` v2.0)
+# Reproducibility Guide (`gbm` v2.0.2)
 
 ## 1. Datasets
 
@@ -22,7 +22,7 @@ All compact aggregated benchmark outputs (`results/v2/pilot_*.json`, `results/v2
 # 0. Install core + optional GPU/plotting extras
 pip install -e ".[gpu,plotting,dev]"
 
-# 1. CPU Unit Tests (13 synthetic checks, no raw CFD required)
+# 1. CPU Unit Tests (18 synthetic checks, no raw CFD required)
 PYTHONPATH=src pytest -v tests/test_gbm_v2.py
 
 # 2. Synthetic Quickstart & Barn Commissioning Workflow
@@ -50,7 +50,15 @@ PYTHONPATH=src python experiments/v2/experimental_validation.py \
   --dummerstorf-csv path/to/Final_Longterm_Dataset_with_CH4_Dummerstorf.csv \
   --out results/v2/pilot_experimental.json
 
-# 7. Regenerate Publication Tables Only (no raw CFD required; uses archived results/v2/*.json)
+# 7. Supplementary Cross-Geometry Zero-CFD Transfer, CFD Velocity & Extended Empirical Checks
+PYTHONPATH=src python experiments/v2/supplementary_analyses.py \
+  --npz-dir data/cfd_npz --manifest data/beluva_manifest.json \
+  --beluva-json results/v2/pilot_beluva.json \
+  --yi-dir path/to/4.Concentration \
+  --dummerstorf-csv path/to/Final_Longterm_Dataset_with_CH4_Dummerstorf.csv \
+  --out results/v2/pilot_supplementary.json
+
+# 8. Regenerate Publication Tables Only (no raw CFD or matplotlib required; uses archived results/v2/*.json)
 PYTHONPATH=src python experiments/v2/generate_figures_and_tables.py \
   --only-tables --results-dir results/v2 --tab-dir manuscript/tables
 

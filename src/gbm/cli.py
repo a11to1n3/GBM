@@ -1,12 +1,14 @@
-"""GBM command-line interface (v2.0): single-field smoke run & multi-scenario barn design.
+"""GBM command-line interface (v2.0.2): single-field smoke run & multi-scenario barn design.
 
 Subcommands
 -----------
 - ``gbm run <csv>``: Fit one layout on a single CSV concentration field (`X,Y,Z,Carbon`).
 - ``gbm design --scenarios s1.csv ...``: Jointly optimise a fixed equal-weight stationary
   sensor or pneumatic-manifold layout across multiple CFD/empirical scenario CSVs with
-  practical barn mounting zones (`full`, `overhead`, `overhead_4m_alley`, `overhead_truss`,
-  `roof_near`), optional multi-gas concatenation (`--conc-col CO2,NH3`), dropout check,
+  true gable/interior domain masking, cell-volume weighting, Leave-One-Scenario-Out CV,
+  barn mounting zones (`full`, `overhead`, `overhead_4m_alley`, `overhead_truss`,
+  `overhead_truss_alley`, `roof_near`, `animal`), optional multi-gas concatenation
+  (`--conc-col CO2,NH3`), wind-rose scenario weights, dropout & tubing routing estimate,
   and direct CSV export (`sensor_id, X_m, Y_m, Z_m, ceiling_y_m, drop_length_m, zone`).
 """
 from __future__ import annotations
@@ -15,10 +17,12 @@ import argparse
 import itertools
 import os
 import sys
-from typing import List, Optional, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
+from scipy.sparse.csgraph import minimum_spanning_tree
+from scipy.spatial.distance import pdist, squareform
 
 from .geometry import compute_metrics
 from .methods import run_method
@@ -41,7 +45,15 @@ KNOWN_METHODS = [
     "KMC-2Stage",
 ]
 
-MOUNTING_ZONES = ["full", "overhead", "overhead_4m_alley", "overhead_truss", "roof_near"]
+MOUNTING_ZONES = [
+    "full",
+    "overhead",
+    "overhead_4m_alley",
+    "overhead_truss",
+    "overhead_truss_alley",
+    "roof_near",
+    "animal",
+]
 
 
 def _build_zone_mask_and_ceiling(
@@ -55,47 +67,72 @@ def _build_zone_mask_and_ceiling(
     alley_min_y: float,
     truss_spacing: float,
     truss_tol: float,
-) -> Tuple[np.ndarray, np.ndarray]:
-    """Compute admissible mounting mask and linear gable-roof ceiling height per candidate point."""
+    truss_offset: Optional[float] = None,
+    interior_col_mask: Optional[np.ndarray] = None,
+    no_gable_filter: bool = False,
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, float]:
+    """Compute true interior domain mask, mounting zone mask, gable ceiling height, and ridge X."""
     n = len(coords)
+    interior_mask = np.ones(n, dtype=bool)
+    if interior_col_mask is not None:
+        interior_mask &= interior_col_mask
+
     if dim == "2D":
-        return np.ones(n, dtype=bool), np.full(n, float(ridge_y), dtype=np.float32)
+        if zone != "full":
+            raise ValueError(f"3D mounting zone '--zone {zone}' requires --dim 3D; use '--zone full' for 2D planes.")
+        return interior_mask, interior_mask.copy(), np.full(n, float(ridge_y), dtype=np.float32), 0.0
 
     xs = coords[:, 0]
     ys = coords[:, 1]
     zs = coords[:, 2]
-    half_w = max(float(np.max(np.abs(xs))), 1e-6)
-    x_ridge = 0.5 * (float(xs.min()) + float(xs.max()))
+    x_min, x_max = float(xs.min()), float(xs.max())
+    x_ridge = 0.5 * (x_min + x_max)
+    half_w = max(0.5 * (x_max - x_min), 1e-6)
     roof_y = (eave_y + (ridge_y - eave_y) * np.maximum(0.0, 1.0 - np.abs(xs - x_ridge) / half_w)).astype(np.float32)
-    roof_y = np.maximum(roof_y, ys)
+
+    if not no_gable_filter:
+        interior_mask &= ys <= roof_y + 1e-3
+
+    req_y = np.where(np.abs(xs - x_ridge) <= alley_half_width, alley_min_y, min_y)
+    z_min, z_max = float(zs.min()), float(zs.max())
+    offset_val = float(truss_spacing) if truss_offset is None else float(truss_offset)
+    z_bays = np.arange(z_min + offset_val, z_max - 1.0, truss_spacing, dtype=np.float32)
+    if len(z_bays) == 0:
+        z_bays = np.array([0.5 * (z_min + z_max)], dtype=np.float32)
+    near_truss = np.min(np.abs(zs[:, None] - z_bays[None, :]), axis=1) <= truss_tol
 
     if zone == "full":
-        mask = np.ones(n, dtype=bool)
+        zone_mask = interior_mask.copy()
     elif zone == "overhead":
-        mask = (ys >= min_y) & (ys <= roof_y - 0.35)
+        zone_mask = interior_mask & (ys >= min_y) & (ys <= roof_y - 0.35)
     elif zone == "overhead_4m_alley":
-        req_y = np.where(np.abs(xs - x_ridge) <= alley_half_width, alley_min_y, min_y)
-        mask = (ys >= req_y) & (ys <= roof_y - 0.35)
+        zone_mask = interior_mask & (ys >= req_y) & (ys <= roof_y - 0.35)
     elif zone == "overhead_truss":
-        z_min, z_max = float(zs.min()), float(zs.max())
-        z_bays = np.arange(z_min + truss_spacing, z_max - 1.0, truss_spacing, dtype=np.float32)
-        if len(z_bays) == 0:
-            z_bays = np.array([0.5 * (z_min + z_max)], dtype=np.float32)
-        near_truss = np.min(np.abs(zs[:, None] - z_bays[None, :]), axis=1) <= truss_tol
-        mask = (ys >= min_y) & (ys <= roof_y - 0.35) & near_truss
+        zone_mask = interior_mask & (ys >= min_y) & (ys <= roof_y - 0.35) & near_truss
+    elif zone == "overhead_truss_alley":
+        zone_mask = interior_mask & (ys >= req_y) & (ys <= roof_y - 0.35) & near_truss
     elif zone == "roof_near":
-        mask = (ys >= min_y) & (ys >= roof_y - 1.50) & (ys <= roof_y - 0.25)
+        zone_mask = interior_mask & (ys >= min_y) & (ys >= roof_y - 1.50) & (ys <= roof_y - 0.25)
+    elif zone == "animal":
+        zone_mask = interior_mask & (ys >= 1.0) & (ys <= 2.5)
     else:
         raise ValueError(f"Unknown zone={zone}")
-    return mask, roof_y
+    return interior_mask, zone_mask, roof_y, x_ridge
 
 
 def _load_scenario_matrix(
-    paths: List[str], coord_cols: List[str], conc_cols: List[str]
-) -> Tuple[np.ndarray, np.ndarray, np.ndarray, List[str]]:
-    """Load multiple scenario CSVs and stack (S_eff, N) concentrations alongside true domain means."""
+    paths: List[str],
+    coord_cols: List[str],
+    conc_cols: List[str],
+    interior_col: Optional[str] = None,
+    volume_col: Optional[str] = None,
+) -> Tuple[np.ndarray, np.ndarray, Optional[np.ndarray], Optional[np.ndarray]]:
+    """Load multiple scenario CSVs and stack (S_eff, N) concentrations alongside masks & cell volumes."""
     coords_ref: Optional[np.ndarray] = None
-    per_col_rows: dict[str, List[np.ndarray]] = {col: [] for col in conc_cols}
+    interior_ref: Optional[np.ndarray] = None
+    vol_ref: Optional[np.ndarray] = None
+    per_col_rows: Dict[str, List[np.ndarray]] = {col: [] for col in conc_cols}
+
     for p in paths:
         df = pd.read_csv(p)
         coords = df[coord_cols].to_numpy(dtype=np.float32)
@@ -103,19 +140,30 @@ def _load_scenario_matrix(
             coords_ref = coords
         elif coords.shape != coords_ref.shape or not np.allclose(coords, coords_ref, atol=1e-4):
             raise ValueError(f"Coordinate mismatch in scenario CSV '{p}' vs '{paths[0]}'")
+        if interior_col is not None:
+            if interior_col not in df.columns:
+                raise ValueError(f"Interior mask column '{interior_col}' missing in '{p}'.")
+            cur_in = df[interior_col].to_numpy()
+            cur_bool = cur_in.astype(bool) if cur_in.dtype == bool else (cur_in.astype(np.float64) > 0.5)
+            interior_ref = cur_bool if interior_ref is None else (interior_ref & cur_bool)
+        if volume_col is not None:
+            if volume_col not in df.columns:
+                raise ValueError(f"Cell volume column '{volume_col}' missing in '{p}'.")
+            cur_vol = df[volume_col].to_numpy(dtype=np.float64)
+            if not np.all(np.isfinite(cur_vol)) or np.any(cur_vol < 0.0):
+                raise ValueError(f"Cell volumes in '{volume_col}' ('{p}') must be finite and >= 0.")
+            if vol_ref is None:
+                vol_ref = cur_vol
+            elif not np.allclose(vol_ref, cur_vol, rtol=1e-4, atol=1e-9):
+                raise ValueError(f"Cell volume mismatch in '{p}' vs '{paths[0]}'")
         for col in conc_cols:
             if col not in df.columns:
                 raise ValueError(f"Column '{col}' missing in '{p}'. Available: {list(df.columns)}")
             per_col_rows[col].append(df[col].to_numpy(dtype=np.float32))
 
     assert coords_ref is not None
-    blocks, mu_blocks, gas_tags = [], [], []
-    for col in conc_cols:
-        mat = np.stack(per_col_rows[col], axis=0)
-        blocks.append(mat)
-        mu_blocks.append(mat.mean(axis=1, dtype=np.float64))
-        gas_tags.extend([col] * len(paths))
-    return np.vstack(blocks), np.concatenate(mu_blocks), coords_ref, gas_tags
+    blocks = [np.stack(per_col_rows[col], axis=0) for col in conc_cols]
+    return np.vstack(blocks), coords_ref, interior_ref, vol_ref
 
 
 def _dropout_rel_mae(C_mat: np.ndarray, mu_vec: np.ndarray, sel: np.ndarray, n_drop: int) -> float:
@@ -123,17 +171,53 @@ def _dropout_rel_mae(C_mat: np.ndarray, mu_vec: np.ndarray, sel: np.ndarray, n_d
     if k <= n_drop or n_drop <= 0:
         return float("nan")
     errs = []
-    denom = np.maximum(mu_vec, 1e-30)
+    denom = np.maximum(np.abs(mu_vec), 1e-30)
     for sub in itertools.combinations(range(k), k - n_drop):
         preds = C_mat[:, sel[list(sub)]].mean(axis=1, dtype=np.float64)
         errs.append(float(np.mean(np.abs(preds - mu_vec) / denom) * 100.0))
     return float(np.mean(errs))
 
 
+def _tubing_estimates(pts: np.ndarray, x_ridge: float, manifold_y: float, z_mid: float) -> Tuple[float, float]:
+    """Estimate Manhattan star manifold tubing length and Euclidean trunk MST length (m)."""
+    if len(pts) == 0:
+        return 0.0, 0.0
+    manifold = np.array([x_ridge, manifold_y, z_mid], dtype=np.float64)
+    star_m = float(np.sum(np.abs(pts.astype(np.float64) - manifold[None, :])))
+    if len(pts) == 1:
+        return star_m, 0.0
+    mst_m = float(minimum_spanning_tree(squareform(pdist(pts.astype(np.float64)))).sum())
+    return star_m, mst_m
+
+
+def _apply_scenario_weights_training(
+    C_train: np.ndarray, mu_train: np.ndarray, n_species: int, w_sc: Optional[np.ndarray]
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Replicate scenario rows proportionally for wind-rose weighted L1 training."""
+    if w_sc is None:
+        return C_train, mu_train
+    n_sc = len(w_sc)
+    w_pos = w_sc / np.maximum(w_sc.min(), 1e-12)
+    reps = np.maximum(1, np.round(w_pos).astype(int))
+    total_target = int(reps.sum())
+    max_total = max(25, 5 * n_sc)
+    if total_target > max_total:
+        scale = float(max_total) / float(total_target)
+        reps = np.maximum(1, np.round(reps * scale).astype(int))
+    # Build index map preserving species stacking
+    row_indices: List[int] = []
+    for sp_i in range(n_species):
+        base = sp_i * n_sc
+        for s_i in range(n_sc):
+            row_indices.extend([base + s_i] * int(reps[s_i]))
+    idx_arr = np.asarray(row_indices, dtype=np.int32)
+    return C_train[idx_arr], mu_train[idx_arr]
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="gbm",
-        description="Spatially stratified multi-scenario sensor placement CLI for ventilated livestock buildings",
+        description="Spatially stratified multi-scenario sensor placement CLI (v2.0.2) for ventilated livestock buildings",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -148,7 +232,7 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     p_des = sub.add_parser(
         "design",
-        help="Optimise a stationary layout across multiple scenario CSVs with barn mounting zones & CSV export",
+        help="Optimise a stationary layout across multiple scenario CSVs with interior masking, LOSO CV & CSV export",
     )
     p_des.add_argument("--scenarios", "-s", nargs="+", required=True, help="One or more scenario CSV paths")
     p_des.add_argument(
@@ -161,13 +245,27 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_des.add_argument("--zone", default="full", choices=MOUNTING_ZONES)
     p_des.add_argument("--k", type=int, default=10)
     p_des.add_argument("--lw", type=int, default=0, help="Aspect ratio LW (0 = infer from Z/X span)")
-    p_des.add_argument("--eave-y", type=float, default=5.5, help="Gable sidewall eave height (m) for drop lengths")
-    p_des.add_argument("--ridge-y", type=float, default=11.5, help="Gable ridge height (m) for drop lengths")
+    p_des.add_argument("--eave-y", type=float, default=5.5, help="Gable sidewall eave height (m) for roof/drop bounds")
+    p_des.add_argument("--ridge-y", type=float, default=11.5, help="Gable ridge height (m) for roof/drop bounds")
     p_des.add_argument("--min-y", type=float, default=3.0, help="Minimum overhead clearance (m)")
-    p_des.add_argument("--alley-half-width", type=float, default=3.5, help="Half-width |X| of feed alley (m)")
+    p_des.add_argument("--alley-half-width", type=float, default=3.5, help="Half-width |X - X_ridge| of feed alley (m)")
     p_des.add_argument("--alley-min-y", type=float, default=4.0, help="Raised feed-alley clearance (m)")
     p_des.add_argument("--truss-spacing", type=float, default=5.7, help="Roof-truss bay spacing along Z (m)")
+    p_des.add_argument("--truss-offset", type=float, default=None, help="First truss bay offset from Z_min (m)")
     p_des.add_argument("--truss-tol", type=float, default=0.55, help="Allowed +/- axial offset from truss bay (m)")
+    p_des.add_argument("--interior-col", default=None, help="Optional boolean/0-1 column marking true interior cells")
+    p_des.add_argument("--volume-col", default=None, help="Optional positive cell-volume column for domain target mean")
+    p_des.add_argument(
+        "--no-gable-filter",
+        action="store_true",
+        help="Disable automatic exclusion of 3D rows above the inferred eave-to-ridge roof line",
+    )
+    p_des.add_argument(
+        "--scenario-weights",
+        default=None,
+        help="Optional comma-separated positive weights (e.g. wind-rose frequencies) matching --scenarios order",
+    )
+    p_des.add_argument("--no-cv", action="store_true", help="Skip Leave-One-Scenario-Out cross-validation check")
     p_des.add_argument("--seed", type=int, default=0)
     p_des.add_argument("--out-csv", default=None, help="Optional path to export installable sensor coordinates CSV")
 
@@ -197,10 +295,26 @@ def main(argv: Optional[List[str]] = None) -> int:
     if args.cmd == "design":
         coord_cols = ["X", "Z"] if args.dim == "2D" else ["X", "Y", "Z"]
         conc_cols = [c.strip() for c in args.conc_col.split(",") if c.strip()]
-        c_full, mu_full, coords_full, _ = _load_scenario_matrix(sorted(args.scenarios), coord_cols, conc_cols)
+        scenario_paths = list(args.scenarios)
+        if args.scenario_weights is not None:
+            sc_weights = np.array([float(x) for x in args.scenario_weights.split(",") if x.strip()], dtype=np.float64)
+            if len(sc_weights) != len(scenario_paths) or np.any(~np.isfinite(sc_weights)) or np.any(sc_weights <= 0.0):
+                raise ValueError("--scenario-weights must provide one positive finite weight per scenario CSV.")
+            sc_weights /= sc_weights.sum()
+        else:
+            sc_weights = None
+            scenario_paths = sorted(scenario_paths)
 
-        mask, roof_y_full = _build_zone_mask_and_ceiling(
-            coords_full,
+        c_raw, coords_raw, interior_col_mask, vol_weights = _load_scenario_matrix(
+            scenario_paths,
+            coord_cols,
+            conc_cols,
+            interior_col=args.interior_col,
+            volume_col=args.volume_col,
+        )
+
+        interior_mask, zone_mask, roof_y_raw, x_ridge = _build_zone_mask_and_ceiling(
+            coords_raw,
             args.dim,
             args.zone,
             eave_y=args.eave_y,
@@ -210,21 +324,46 @@ def main(argv: Optional[List[str]] = None) -> int:
             alley_min_y=args.alley_min_y,
             truss_spacing=args.truss_spacing,
             truss_tol=args.truss_tol,
+            truss_offset=args.truss_offset,
+            interior_col_mask=interior_col_mask,
+            no_gable_filter=args.no_gable_filter,
         )
-        if int(mask.sum()) < args.k:
-            raise ValueError(f"Zone '{args.zone}' leaves {int(mask.sum())} feasible candidates (< k={args.k}).")
 
-        coords = coords_full[mask]
-        c_zone = c_full[:, mask]
-        roof_y = roof_y_full[mask]
+        n_interior = int(interior_mask.sum())
+        n_excluded = int((~interior_mask).sum())
+        if n_interior == 0:
+            raise ValueError("Zero interior points remain after domain masking.")
+        if n_excluded > 0:
+            print(
+                f"[gbm design] excluded {n_excluded} exterior/masked rows outside domain bounds; "
+                f"mu_full computed over {n_interior} interior points.",
+                file=sys.stderr,
+            )
+
+        if vol_weights is not None:
+            w_in = vol_weights[interior_mask]
+            if float(w_in.sum()) <= 0.0:
+                raise ValueError("Sum of interior cell volumes must be > 0.")
+            w_in = w_in / float(w_in.sum())
+            mu_full = (c_raw[:, interior_mask].astype(np.float64) * w_in[None, :]).sum(axis=1, dtype=np.float64)
+        else:
+            mu_full = c_raw[:, interior_mask].mean(axis=1, dtype=np.float64)
+
+        if int(zone_mask.sum()) < args.k:
+            raise ValueError(f"Zone '{args.zone}' leaves {int(zone_mask.sum())} feasible candidates (< k={args.k}).")
+
+        coords = coords_raw[zone_mask]
+        c_zone = c_raw[:, zone_mask]
+        roof_y = roof_y_raw[zone_mask]
 
         z_ax = 1 if args.dim == "2D" else 2
         lw = args.lw if args.lw > 0 else max(1, int(round(np.ptp(coords[:, z_ax]) / max(float(np.ptp(coords[:, 0])), 1e-6))))
 
+        c_fit, mu_fit = _apply_scenario_weights_training(c_zone, mu_full, len(conc_cols), sc_weights)
         sel, info = run_method(
             args.method,
-            c_zone,
-            mu_full,  # Always evaluate against true full-domain interior mean mu_full!
+            c_fit,
+            mu_fit,  # Always evaluate against true interior domain mean mu_full!
             coords,
             k=args.k,
             dim=args.dim,
@@ -232,28 +371,77 @@ def main(argv: Optional[List[str]] = None) -> int:
             seed=args.seed,
         )
 
-        # Print per-species & combined Rel MAE + dropout resilience
-        n_sc = len(args.scenarios)
-        overall_m = compute_metrics(c_zone, mu_full, sel, gas="other")
+        # Evaluate in-sample error AND Leave-One-Scenario-Out / 10-fold CV error when n_scenarios >= 2
+        n_sc = len(scenario_paths)
+        overall_in = compute_metrics(c_zone, mu_full, sel, gas="other")
         d1 = _dropout_rel_mae(c_zone, mu_full, sel, 1)
         d2 = _dropout_rel_mae(c_zone, mu_full, sel, 2)
+
+        loso_overall_str = "N/A (single scenario)"
+        per_species_cv: List[float] = []
+        if n_sc >= 2 and not args.no_cv:
+            folds: List[Tuple[np.ndarray, np.ndarray]] = []
+            if n_sc <= 10:
+                for te_s in range(n_sc):
+                    tr_s = np.array([i for i in range(n_sc) if i != te_s], dtype=np.int32)
+                    folds.append((tr_s, np.array([te_s], dtype=np.int32)))
+            else:
+                edges = np.linspace(0, n_sc, 11, dtype=int)
+                for fi in range(10):
+                    te_s_arr = np.arange(edges[fi], edges[fi + 1], dtype=np.int32)
+                    tr_s_arr = np.concatenate([np.arange(0, edges[fi]), np.arange(edges[fi + 1], n_sc)]).astype(np.int32)
+                    folds.append((tr_s_arr, te_s_arr))
+
+            cv_per_sp_errs: List[List[float]] = [[] for _ in conc_cols]
+            cv_sc_w: List[float] = []
+            for tr_s, te_s in folds:
+                tr_rows = np.array([ci * n_sc + int(s) for ci in range(len(conc_cols)) for s in tr_s], dtype=np.int32)
+                w_tr = sc_weights[tr_s] if sc_weights is not None else None
+                c_f_tr, mu_f_tr = _apply_scenario_weights_training(c_zone[tr_rows], mu_full[tr_rows], len(conc_cols), w_tr)
+                sel_cv, _ = run_method(
+                    args.method,
+                    c_f_tr,
+                    mu_f_tr,
+                    coords,
+                    k=args.k,
+                    dim=args.dim,
+                    lw=lw,
+                    seed=args.seed,
+                )
+                for s in te_s:
+                    cv_sc_w.append(float(sc_weights[int(s)]) if sc_weights is not None else 1.0)
+                for ci in range(len(conc_cols)):
+                    te_rows = np.array([ci * n_sc + int(s) for s in te_s], dtype=np.int32)
+                    preds = c_zone[te_rows][:, sel_cv].mean(axis=1, dtype=np.float64)
+                    errs = np.abs(preds - mu_full[te_rows]) / np.maximum(np.abs(mu_full[te_rows]), 1e-30) * 100.0
+                    cv_per_sp_errs[ci].extend([float(v) for v in errs])
+            w_arr = np.asarray(cv_sc_w, dtype=np.float64)
+            w_arr /= w_arr.sum()
+            per_species_cv = [float(np.sum(w_arr * np.asarray(lst))) for lst in cv_per_sp_errs]
+            loso_overall_str = f"{float(np.mean(per_species_cv)):.2f}%"
+
         print(
-            f"method={args.method} zone={args.zone} k={args.k} n_scenarios={n_sc} feasible={len(coords)} "
-            f"rel_mae={overall_m['rel_mae_pct']:.2f}% p95={overall_m['rel_p95_pct']:.2f}% "
-            f"drop1={d1:.2f}% drop2={d2:.2f}%"
+            f"method={args.method} zone={args.zone} k={args.k} n_scenarios={n_sc} interior={n_interior} feasible={len(coords)} "
+            f"in_sample_rel_mae={overall_in['rel_mae_pct']:.2f}% loso_cv_rel_mae={loso_overall_str} "
+            f"p95={overall_in['rel_p95_pct']:.2f}% drop1={d1:.2f}% drop2={d2:.2f}%"
         )
         for ci, col in enumerate(conc_cols):
             sl = slice(ci * n_sc, (ci + 1) * n_sc)
             cm = compute_metrics(c_zone[sl], mu_full[sl], sel, gas="other")
-            print(f"  species={col}: rel_mae={cm['rel_mae_pct']:.2f}% p95={cm['rel_p95_pct']:.2f}%")
+            cv_tag = f" loso_cv_rel_mae={per_species_cv[ci]:.2f}%" if per_species_cv else ""
+            print(f"  species={col}: in_sample_rel_mae={cm['rel_mae_pct']:.2f}%{cv_tag} p95={cm['rel_p95_pct']:.2f}%")
 
         pts = coords[sel]
         if args.dim == "3D":
             y_sel = pts[:, 1]
             drops = np.maximum(0.0, roof_y[sel] - y_sel)
+            z_mid = 0.5 * (float(coords[:, 2].min()) + float(coords[:, 2].max()))
+            man_y = min(args.min_y + 1.0, args.ridge_y - 0.5)
+            star_m, mst_m = _tubing_estimates(pts, x_ridge=x_ridge, manifold_y=man_y, z_mid=z_mid)
             print(
                 f"  elevation Y: median={np.median(y_sel):.2f} m, IQR=[{np.percentile(y_sel,25):.2f}, "
-                f"{np.percentile(y_sel,75):.2f}] m, drop_length_range=[{drops.min():.2f}, {drops.max():.2f}] m"
+                f"{np.percentile(y_sel,75):.2f}] m, drop_length_range=[{drops.min():.2f}, {drops.max():.2f}] m, "
+                f"tubing_star_m={star_m:.1f}, tubing_mst_m={mst_m:.1f}"
             )
             out_df = pd.DataFrame({
                 "sensor_id": np.arange(1, args.k + 1),

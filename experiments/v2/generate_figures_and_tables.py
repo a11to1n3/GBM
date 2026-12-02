@@ -13,35 +13,42 @@ import os
 from collections import Counter
 from typing import Any, Dict, List, Tuple
 
-import matplotlib
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
-import matplotlib.patches as patches
 import numpy as np
 from scipy.stats import friedmanchisquare, rankdata, studentized_range, wilcoxon
 
-from gbm.covers import build_d_minus_1_cover, build_data_driven_mapper_cover, build_soft_voronoi_cover, measure_cover_overlap
-from gbm.geometry import CO2_MASS_TO_PPM, extract_domain, load_beluva_lw
-from gbm.methods import prepare_objective, run_method
-from gbm.splits import make_beluva_splits
+plt = None
+patches = None
 
-plt.rcParams.update({
-    "font.family": "sans-serif",
-    "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
-    "font.size": 8.5,
-    "axes.titlesize": 9.3,
-    "axes.titleweight": "bold",
-    "axes.labelsize": 8.3,
-    "xtick.labelsize": 7.4,
-    "ytick.labelsize": 7.4,
-    "legend.fontsize": 7.2,
-    "figure.titlesize": 10.8,
-    "figure.titleweight": "bold",
-    "pdf.fonttype": 42,
-    "ps.fonttype": 42,
-    "axes.spines.top": False,
-    "axes.spines.right": False,
-})
+
+def _init_mpl():
+    """Lazily import Matplotlib so --only-tables runs without plotting extras."""
+    global plt, patches
+    if plt is not None:
+        return
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.patches as _patches
+    import matplotlib.pyplot as _plt
+
+    _plt.rcParams.update({
+        "font.family": "sans-serif",
+        "font.sans-serif": ["DejaVu Sans", "Arial", "Helvetica"],
+        "font.size": 8.5,
+        "axes.titlesize": 9.3,
+        "axes.titleweight": "bold",
+        "axes.labelsize": 8.3,
+        "xtick.labelsize": 7.4,
+        "ytick.labelsize": 7.4,
+        "legend.fontsize": 7.2,
+        "figure.titlesize": 10.8,
+        "figure.titleweight": "bold",
+        "pdf.fonttype": 42,
+        "ps.fonttype": 42,
+        "axes.spines.top": False,
+        "axes.spines.right": False,
+    })
+    plt = _plt
+    patches = _patches
 
 PAL = {
     "GBM-SV-MS": "#0072B2",
@@ -104,8 +111,14 @@ CONDS = ["3D CO2", "2D CO2", "3D NH3", "2D NH3"]
 KS = ["k=5", "k=10", "k=20"]
 LWS = ["LW2", "LW3", "LW4"]
 
+from gbm.covers import build_d_minus_1_cover, build_data_driven_mapper_cover, build_soft_voronoi_cover, measure_cover_overlap
+from gbm.geometry import CO2_MASS_TO_PPM, extract_domain, load_beluva_lw
+from gbm.methods import prepare_objective, run_method
+from gbm.splits import make_beluva_splits
+
 
 def save_fig(fig, fig_dir: str, stem: str):
+    _init_mpl()
     pdf_p = os.path.join(fig_dir, f"{stem}.pdf")
     png_p = os.path.join(fig_dir, f"{stem}.png")
     fig.savefig(pdf_p, bbox_inches="tight", dpi=300)
@@ -125,9 +138,10 @@ def holm_bonferroni(pvals: List[float]) -> List[float]:
     return adj.tolist()
 
 
-def compute_stats_summary(beluva: Dict, B: int = 1000, seed: int = 42) -> Dict[str, Any]:
+def compute_stats_summary(beluva: Dict, supp: Dict | None = None, B: int = 1000, seed: int = 42) -> Dict[str, Any]:
     """Compute scenario-clustered block-bootstrap 95% CIs (by physical CFD scenario within LW)
-    paired across methods, dims, gases, and k, plus 36-cell Friedman/Nemenyi/Holm descriptive ranks."""
+    aligned to exact split-inclusion weights matching Table 1 point estimates, plus 36-cell
+    Friedman/Nemenyi/Holm descriptive ranks."""
     splits = ["Stratified_80_20", "LeaveRegimeOut_3fold", "LeaveAngleOut_3fold"]
     K_eq = len(EQUAL_METHODS)
     N_cells = len(CONDS) * len(KS) * len(LWS)
@@ -136,6 +150,7 @@ def compute_stats_summary(beluva: Dict, B: int = 1000, seed: int = 42) -> Dict[s
 
     out: Dict[str, Any] = {"n_bootstrap": int(B), "seed": int(seed), "nemenyi_cd": float(cd), "splits": {}}
     idx_sv = ALL_METHODS_18.index("GBM-SV-MS")
+    w_map = supp.get("beluva_split_scenario_weights", {}) if supp else {}
 
     for sp_idx, sp in enumerate(splits):
         # 1. Descriptive 36-cell ranks & Wilcoxon-Holm across the 15 equal-weight methods
@@ -152,29 +167,43 @@ def compute_stats_summary(beluva: Dict, B: int = 1000, seed: int = 42) -> Dict[s
         holm_eq = dict(zip(others_eq, holm_bonferroni(raw_p_eq)))
         raw_eq_map = dict(zip(others_eq, raw_p_eq))
 
-        # 2. Scenario-clustered block bootstrap across S_lw physical scenarios per LW
+        # 2. Scenario-clustered block bootstrap across observed scenarios per LW with exact split weights
         rng = np.random.default_rng(seed + sp_idx)
-        lw_tensors: Dict[str, np.ndarray] = {}
-        lw_sizes: Dict[str, int] = {}
+        lw_tensors_obs: Dict[str, np.ndarray] = {}
+        lw_weights_obs: Dict[str, np.ndarray] = {}
+        n_obs_total = 0
         for lw in LWS:
             s_len = len(beluva["3D CO2"]["k=5"][lw][sp]["GBM-SV-MS"]["per_scenario_rel_mae"])
-            lw_sizes[lw] = s_len
             arr = np.empty((len(ALL_METHODS_18), len(CONDS), len(KS), s_len), dtype=np.float64)
             for mi, m in enumerate(ALL_METHODS_18):
                 for ci, c in enumerate(CONDS):
                     for ki, kk in enumerate(KS):
                         arr[mi, ci, ki, :] = beluva[c][kk][lw][sp][m]["per_scenario_rel_mae"]
-            lw_tensors[lw] = arr
+            if lw in w_map and sp in w_map[lw]:
+                obs = np.asarray(w_map[lw][sp]["obs_indices"], dtype=np.int32)
+                w_obs = np.asarray(w_map[lw][sp]["weights"], dtype=np.float64)[obs]
+                w_obs = w_obs / np.sum(w_obs)
+                max_diff = float(np.max(np.abs(np.tensordot(arr[:, :, :, obs], w_obs, axes=([3], [0])) - np.array([[[beluva[c][kk][lw][sp][m]["rel_mae_mean"] for kk in KS] for c in CONDS] for m in ALL_METHODS_18]))))
+                assert max_diff < 1e-8, f"Split weight alignment error at {lw} {sp}: {max_diff}"
+            else:
+                obs = np.where(~np.isnan(arr[0, 0, 0, :]))[0].astype(np.int32)
+                w_obs = np.full(len(obs), 1.0 / float(len(obs)), dtype=np.float64)
+            n_obs_total += int(len(obs))
+            lw_tensors_obs[lw] = arr[:, :, :, obs]
+            lw_weights_obs[lw] = w_obs
 
         boot_cond = np.empty((B, len(ALL_METHODS_18), len(CONDS)), dtype=np.float64)
         for b in range(B):
             acc = np.zeros((len(ALL_METHODS_18), len(CONDS), len(KS), len(LWS)), dtype=np.float64)
             for li, lw in enumerate(LWS):
-                s_len = lw_sizes[lw]
-                draw = rng.integers(0, s_len, size=s_len)
-                sub = lw_tensors[lw][:, :, :, draw]
-                acc[:, :, :, li] = np.nanmean(sub, axis=3)
-            boot_cond[b, :, :] = np.nanmean(acc, axis=(2, 3))
+                arr_o = lw_tensors_obs[lw]
+                w_o = lw_weights_obs[lw]
+                n_o = len(w_o)
+                draw = rng.integers(0, n_o, size=n_o)
+                w_d = w_o[draw]
+                w_d = w_d / np.sum(w_d)
+                acc[:, :, :, li] = np.tensordot(arr_o[:, :, :, draw], w_d, axes=([3], [0]))
+            boot_cond[b, :, :] = np.mean(acc, axis=(2, 3))
         boot_overall = np.mean(boot_cond, axis=2)
 
         cond_stats: Dict[str, Dict[str, Dict[str, float]]] = {c: {} for c in CONDS}
@@ -192,9 +221,9 @@ def compute_stats_summary(beluva: Dict, B: int = 1000, seed: int = 42) -> Dict[s
             d_pt = ov_pt - float(np.mean([beluva[c][kk][lw][sp]["GBM-SV-MS"]["rel_mae_mean"] for c in CONDS for kk in KS for lw in LWS]))
             d_lo, d_hi = np.percentile(diffs, [2.5, 97.5])
             if mi != idx_sv:
-                p_neg = float(np.mean(diffs <= 0.0))
-                p_pos = float(np.mean(diffs >= 0.0))
-                p_boot = max(min(2.0 * min(p_neg, p_pos), 1.0), 1.0 / B)
+                # Properly centered two-sided bootstrap p-value under H0: diff = 0
+                diffs_c = diffs - float(np.mean(diffs))
+                p_boot = max(float(np.mean(np.abs(diffs_c) >= abs(d_pt))), 1.0 / B)
             else:
                 p_boot = 1.0
 
@@ -224,6 +253,7 @@ def compute_stats_summary(beluva: Dict, B: int = 1000, seed: int = 42) -> Dict[s
             overall_stats[m] = rec
 
         out["splits"][sp] = {
+            "n_observed_scenarios": n_obs_total,
             "friedman_chi2": float(stat_f),
             "friedman_p": float(p_f),
             "avg_ranks_15": {m: float(rks_eq[:, i].mean()) for i, m in enumerate(EQUAL_METHODS)},
@@ -237,6 +267,7 @@ def compute_stats_summary(beluva: Dict, B: int = 1000, seed: int = 42) -> Dict[s
 # FIGURE 1: Motivation (Gable Roof Geometry + Plume Shift) + Cover Topologies
 # ---------------------------------------------------------------------------
 def make_fig1(ens2, ens4, fig_dir: str):
+    _init_mpl()
     print("Building Fig 1...", flush=True)
     fig, axes = plt.subplots(2, 3, figsize=(14.4, 8.0), gridspec_kw={"hspace": 0.38, "wspace": 0.38})
 
@@ -329,6 +360,7 @@ def make_fig1(ens2, ens4, fig_dir: str):
 # FIGURE 2: BeLuVa Held-Out 2x2 Performance Heatmaps (Stratified 80/20)
 # ---------------------------------------------------------------------------
 def make_fig2(beluva: Dict, fig_dir: str):
+    _init_mpl()
     print("Building Fig 2...", flush=True)
     methods_hm = [m for m in EQUAL_METHODS if m != "POD-QR"]
     pqr_vals = [float(np.mean([beluva[c][kk][lw]["Stratified_80_20"]["POD-QR"]["rel_mae_mean"] for kk in KS for lw in LWS])) for c in CONDS]
@@ -434,6 +466,7 @@ def _draw_cd(ax, avg_ranks: Dict[str, float], cd: float, title: str):
 
 
 def make_fig3(stats: Dict, fig_dir: str):
+    _init_mpl()
     print("Building Fig 3...", flush=True)
     splits = ["Stratified_80_20", "LeaveRegimeOut_3fold", "LeaveAngleOut_3fold"]
     split_titles = ["Stratified 80/20", "Leave-Regime-Out (3-fold)", "Leave-Angle-Out (3-fold)"]
@@ -482,6 +515,7 @@ def make_fig3(stats: Dict, fig_dir: str):
 # FIGURE 4: Equal-Budget 5-Axis Ablation Study (Train vs Held-Out Gap)
 # ---------------------------------------------------------------------------
 def make_fig4(ablation: Dict, fig_dir: str):
+    _init_mpl()
     print("Building Fig 4...", flush=True)
     fig, axes = plt.subplots(2, 2, figsize=(13.2, 8.6), gridspec_kw={"hspace": 0.36, "wspace": 0.25})
 
@@ -573,6 +607,7 @@ def make_fig4(ablation: Dict, fig_dir: str):
 # FIGURE 5: Held-Out Example Placements on LW4 OpenDown Mix 90deg (k=10)
 # ---------------------------------------------------------------------------
 def make_fig5(ens4, fig_dir: str):
+    _init_mpl()
     print("Building Fig 5...", flush=True)
     target_i = next(i for i, k in enumerate(ens4.keys) if "OpenDown" in k and "_Mix_" in k and "_90deg" in k)
     splits = make_beluva_splits(ens4.regimes, ens4.angles, n_random=20, seed=42)["Stratified_80_20"]
@@ -668,6 +703,7 @@ def make_fig5(ens4, fig_dir: str):
 # FIGURE 6: Stress-Tests (Bias, Jitter/Dropout/Q2.1, Mounting+Truss Plan, Joint/Ratio)
 # ---------------------------------------------------------------------------
 def make_fig6(stress: Dict, fig_dir: str):
+    _init_mpl()
     print("Building Fig 6...", flush=True)
     unc = stress["uncertainty_stress"]
     tps = stress["train_perturbation_stability"]
@@ -780,6 +816,7 @@ def make_fig6(stress: Dict, fig_dir: str):
 # FIGURE 7: Empirical Validation (Yi 2026 & Dummerstorf 2020) + Runtime Pareto
 # ---------------------------------------------------------------------------
 def make_fig7(exper: Dict, beluva: Dict, fig_dir: str):
+    _init_mpl()
     print("Building Fig 7...", flush=True)
     fig, axes = plt.subplots(2, 2, figsize=(13.8, 9.0), gridspec_kw={"hspace": 0.42, "wspace": 0.25})
 
@@ -941,7 +978,7 @@ def _format_consensus_lines(fold_lists: List[List[str]]) -> str:
     return f"{joined} ({freq}/{n_tot} folds)" if freq < n_tot else joined
 
 
-def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, stats: Dict, tab_dir: str):
+def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, stats: Dict, tab_dir: str, supp: Dict | None = None):
     print("Generating all 7 LaTeX tables...", flush=True)
     os.makedirs(tab_dir, exist_ok=True)
 
@@ -985,7 +1022,9 @@ def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, 
         (
             "\\caption{Held-out relative MAE (\\%) and descriptive average rank (across 36 domain $\\times$ $LW$ $\\times$ $k$ cells) "
             "on the BeLuVa CFD ensemble. ``$\\Delta$ vs SV [Boot 95\\% CI]'' gives the scenario-clustered block-bootstrap paired mean difference "
-            "(comparator minus \\texttt{GBM-SV-MS}; 1,000 draws over the 242 physical scenarios). Best equal-weight values per column are \\textbf{bold}. "
+            f"(comparator minus \\texttt{{GBM-SV-MS}}; 1,000 draws over the {s80['n_observed_scenarios']} observed held-out scenarios in 80/20 / "
+            f"{sreg['n_observed_scenarios']} in OOD with split-inclusion weights matching point estimates, conditional on archived split layouts). "
+            "Best equal-weight values per column are \\textbf{bold}. "
             f"Superscript $^{{*}}$ marks descriptive $p_{{\\mathrm{{Holm}}}} < 0.05$ across the 36 paired cells (Nemenyi $\\mathrm{{CD}}={stats['nemenyi_cd']:.2f}$). "
             "Bottom rows give linearly weighted comparators (unconstrained ridge or non-negative NNLS weights).}"
         ),
@@ -1107,7 +1146,13 @@ def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, 
         nums_ab.append(row_n); strs_ab.append(row_s)
 
     bstrs_ab = _bold_min_cols(nums_ab, strs_ab)
-    max_cap_sv50 = max(ablation[c][kk][lw][sp]["SV-ov50"]["hit_cap_frac"] for c in CONDS for kk in KS for lw in LWS for sp in ("Stratified_80_20", "LeaveRegimeOut_3fold", "LeaveAngleOut_3fold"))
+    max_cap_all = max(
+        ablation[c][kk][lw][sp][vk]["hit_cap_frac"]
+        for vk, _, _ in ab_vars
+        for c in CONDS for kk in KS for lw in LWS
+        for sp in ("Stratified_80_20", "LeaveRegimeOut_3fold", "LeaveAngleOut_3fold")
+        if vk in ablation[c][kk][lw][sp] and "hit_cap_frac" in ablation[c][kk][lw][sp][vk]
+    )
     t3 = [
         "% Auto-generated equal-budget 5-axis ablation table",
         "\\begin{table*}[htbp]",
@@ -1115,8 +1160,8 @@ def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, 
         "\\small",
         (
             "\\caption{Equal-budget five-axis ablation study (10 stratified splits + 3-fold OOD CV; $LW\\in\\{2,3,4\\}, k\\in\\{5,10,20\\}$). "
-            "All BCD variants run under identical 3-start, $T\\le 25$ sweep budgets (empirical sweep-cap hit rate for \\texttt{SV-ov50}: "
-            f"{max_cap_sv50*100:.1f}\\% max across cells). ``Gap'' equals Test minus Train Rel MAE; ``Multi-Pool'' gives the measured fraction "
+            "All BCD variants run under identical 3-start, $T\\le 25$ sweep budgets (empirical sweep-cap hit rate across all BCD variants: "
+            f"{max_cap_all*100:.1f}\\% max across all 36 cells). ``Gap'' equals Test minus Train Rel MAE; ``Multi-Pool'' gives the measured fraction "
             "of domain points belonging to $>1$ pool.}"
         ),
         "\\label{tab:ablation}",
@@ -1344,9 +1389,9 @@ def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, 
         (
             "\\caption{Out-of-sample evaluation on two open-access multi-condition empirical datasets. "
             "(a) \\citet{yi2026pigbarn} wind-tunnel tracer gas: identical 18-method roster evaluated across 9 domain$\\times k$ tasks "
-            "(LOCO 6-fold \\& L2CO 15-fold; mean $\\pm$ SD across folds; avg rank out of 18). "
-            f"(b) \\citet{{janke2020dataset}} full-scale Dummerstorf dairy barn 6-line subset selection (Leave-Wind-Sector 4-fold, $k=3$): "
-            f"total indoor ({jk['n_rows_complete']:,}\\,h), background-subtracted excess ({jk['n_rows_excess_gt20']:,}\\,h), "
+            "(LOCO 6-fold \\& L2CO 15-fold; mean $\\pm$ mean within-task fold SD across 9 tasks; avg rank out of 18). "
+            f"(b) \\citet{{janke2020dataset}} full-scale Dummerstorf dairy barn 6-line subsampling / redundancy analysis (Leave-Wind-Sector 4-fold, $k=3$): "
+            f"total indoor ({jk['n_rows_complete']:,}\\,h), background-subtracted excess ({jk['n_rows_excess_gt20']:,}\\,h; $k=3$ triads and their complements share equal error vs the 6-line mean), "
             "and hour-weighted excess mean across gases. Weighted comparators appear below the horizontal rule.}"
         ),
         "\\label{tab:experimental}",
@@ -1384,8 +1429,16 @@ def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, 
         f.write("\n".join(t5) + "\n")
 
     # -----------------------------------------------------------------------
-    # Table 7 (Tab 6): table_deployment_guide.tex (Synced across BeLuVa + Dummerstorf)
+    # Table 7 (Tab 6): table_deployment_guide.tex (Synced across BeLuVa + Supp + Dummerstorf)
     # -----------------------------------------------------------------------
+    tub_str = ""
+    if supp and "cross_geometry_transfer" in supp:
+        tb = supp["cross_geometry_transfer"]["tubing_lengths_m"]["overhead_truss"]
+        tub_str = (
+            f" Estimated central-manifold star tubing runs (\\texttt{{overhead\\_truss}}, $k=5/10/20$): "
+            f"$LW2$ ({tb['LW2']['k=5']['star_manhattan_m']:.0f}/{tb['LW2']['k=10']['star_manhattan_m']:.0f}/{tb['LW2']['k=20']['star_manhattan_m']:.0f}\\,m) "
+            f"and $LW4$ ({tb['LW4']['k=5']['star_manhattan_m']:.0f}/{tb['LW4']['k=10']['star_manhattan_m']:.0f}/{tb['LW4']['k=20']['star_manhattan_m']:.0f}\\,m)."
+        )
     t6 = [
         "% Auto-generated practical agricultural engineering deployment guide table",
         "\\begin{table*}[htbp]",
@@ -1393,15 +1446,16 @@ def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, 
         "\\small",
         (
             "\\caption{Practical livestock-barn deployment guide: (a) BeLuVa held-out Rel MAE (\\% $\\pm$ SD), P95 error, physical error (CO$_2$ in ppm; "
-            "NH$_3$ strictly relative \\% passive tracer), and $k=10$ empirical elevation $Y$ IQR across $k\\in\\{5,10,20\\}$; "
-            "(b) \\citet{janke2020dataset} Dummerstorf 6-line subset selection (\\texttt{Direct-BCD-MS} vs brute-force \\texttt{Exact-MS} and \\texttt{All-Subsets-Mean}; "
-            "consensus lines over 4 wind-sector folds) covering single-gas excess and CO$_2$-balance emission ratios.}"
+            "NH$_3$ strictly relative \\% passive tracer), $k=10$ empirical elevation $Y$ IQR across $k\\in\\{5,10,20\\}$, and zero-CFD cross-barn normalised transfer "
+            f"($LW\\in\\{{2,3,4\\}}$ pairwise).{tub_str} "
+            "(b) \\citet{janke2020dataset} Dummerstorf 6-line redundancy / subsampling analysis (\\texttt{Direct-BCD-MS} vs \\texttt{Exact-MS}, \\texttt{Greedy-Joint-MS}, and \\texttt{All-Subsets-Mean}; "
+            "at $k=3$, triads and their complements share equal error vs the 6-line mean; at $k=4$, errors equal half of the complementary 2-line error).}"
         ),
         "\\label{tab:deployment_guide}",
         "\\resizebox{\\textwidth}{!}{%",
         "\\begin{tabular}{ll lll r}",
         "\\toprule",
-        "\\multicolumn{6}{c}{(a) BeLuVa Simulated Barn Deployment Budget \\& Elevation Guide (Mean Across $LW\\in\\{2,3,4\\}$)} \\\\",
+        "\\multicolumn{6}{c}{(a) BeLuVa Simulated Barn Deployment Budget, Transfer \\& Elevation Guide (Mean Across $LW\\in\\{2,3,4\\}$)} \\\\",
         "Deployment Configuration & Solver & $k=5$ & $k=10$ (w/ P95) & $k=20$ & Median $Y$ [IQR] ($k=10$) \\\\",
         "\\midrule",
     ]
@@ -1451,9 +1505,17 @@ def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, 
         yr_j = f"{np.mean([x['y_median'] for x in jy]):.2f}\\,m [{np.mean([x['y_q25'] for x in jy]):.2f}--{np.mean([x['y_q75'] for x in jy]):.2f}]"
         t6.append(f"{lbl_j} & GBM-SV-MS & {jc[0]} & {jc[1]} & {jc[2]} & {yr_j} \\\\")
 
+    if supp and "cross_geometry_transfer" in supp:
+        xs = supp["cross_geometry_transfer"]["summary_k10"]["overhead_truss"]
+        t6.append(
+            f"Zero-CFD Cross-Barn Transfer (5.7\\,m Truss, 6 pairs) & Norm.\\,GBM-SV-MS & -- & "
+            f"{xs['transfer_6pair_CO2']:.2f}\\% CO$_2$ / {xs['transfer_6pair_NH3']:.2f}\\% NH$_3$ "
+            f"(Stag: {xs['Staggered_Rule_CO2']:.1f}/{xs['Staggered_Rule_NH3']:.1f}\\%, Unif: {xs['Uniform_CO2']:.1f}/{xs['Uniform_NH3']:.1f}\\%) & -- & Norm.\\ $(X,Z)$ \\\\"
+        )
+
     t6.extend([
         "\\midrule",
-        "\\multicolumn{6}{c}{(b) Dummerstorf 6-Line Subset Selection Out-of-Sample (\\citealp{janke2020dataset}; Leave-Wind-Sector 4-Fold)} \\\\",
+        "\\multicolumn{6}{c}{(b) Dummerstorf 6-Line Redundancy Analysis Out-of-Sample (\\citealp{janke2020dataset}; Leave-Wind-Sector 4-Fold)} \\\\",
         "Budget ($k$ of 6 lines) & Solver / Reference & Consensus Lines (Excess CO$_2$) & Excess CO$_2$ / NH$_3$ / CH$_4$ & Joint $\\Delta$NH$_3$/$\\Delta$CO$_2$ & Joint $\\Delta$CH$_4$/$\\Delta$CO$_2$ \\\\",
         "\\midrule",
     ])
@@ -1474,15 +1536,18 @@ def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, 
         n_e = jk["excess"]["NH3"][kk]["LeaveWindSector_4fold"]["Exact-MS"]
         m_e = jk["excess"]["CH4"][kk]["LeaveWindSector_4fold"]["Exact-MS"]
         cb_e = cb[kk]["LeaveWindSector_4fold"]["Exact-Joint-MS"]
+        cb_g = cb[kk]["LeaveWindSector_4fold"]["Greedy-Joint-MS"]
+        cb_all = cb[kk]["LeaveWindSector_4fold"]["All-Subsets-Mean"]
         lines_e = _format_consensus_lines(c_e["selected_lines"])
         c_a = jk["excess"]["CO2"][kk]["LeaveWindSector_4fold"]["All-Subsets-Mean"]
         n_a = jk["excess"]["NH3"][kk]["LeaveWindSector_4fold"]["All-Subsets-Mean"]
         m_a = jk["excess"]["CH4"][kk]["LeaveWindSector_4fold"]["All-Subsets-Mean"]
         t6.append(
-            f"$k={k_d}$ ref. & Exact-MS / All-Sub. & {lines_e} & "
-            f"{c_e['rel_mae_mean']:.2f}/{n_e['rel_mae_mean']:.2f}/{m_e['rel_mae_mean']:.2f} "
+            f"$k={k_d}$ ref. & Ex. / Gr. / All-Sub. & {lines_e} & "
+            f"Ex: {c_e['rel_mae_mean']:.2f}/{n_e['rel_mae_mean']:.2f}/{m_e['rel_mae_mean']:.2f} "
             f"(All: {c_a['rel_mae_mean']:.1f}/{n_a['rel_mae_mean']:.1f}/{m_a['rel_mae_mean']:.1f}\\%) & "
-            f"{cb_e['nh3_co2_rel_mean']:.2f}\\% & {cb_e['ch4_co2_rel_mean']:.2f}\\% \\\\"
+            f"Ex {cb_e['nh3_co2_rel_mean']:.2f} / Gr {cb_g['nh3_co2_rel_mean']:.2f} / All {cb_all['nh3_co2_rel_mean']:.2f}\\% & "
+            f"Ex {cb_e['ch4_co2_rel_mean']:.2f} / Gr {cb_g['ch4_co2_rel_mean']:.2f} / All {cb_all['ch4_co2_rel_mean']:.2f}\\% \\\\"
         )
     t6.extend(["\\bottomrule", "\\end{tabular}%", "}", "\\end{table*}"])
     with open(os.path.join(tab_dir, "table_deployment_guide.tex"), "w") as f:
@@ -1500,6 +1565,7 @@ def main():
     parser.add_argument("--manifest", default=os.environ.get("GBM_MANIFEST_PATH", "data/beluva_manifest.json"))
     parser.add_argument("--only-tables", action="store_true", help="Regenerate only the 7 LaTeX tables from archived JSONs.")
     parser.add_argument("--only-fig67-tables", action="store_true", help="Regenerate Fig. 6, Fig. 7, stats_summary.json, and all 7 tables without CFD NPZs.")
+    parser.add_argument("--only-fig367-tables", action="store_true", help="Regenerate Figs. 3, 6, 7, stats_summary.json, and all 7 tables without CFD NPZs.")
     args = parser.parse_args()
 
     with open(os.path.join(args.results_dir, "pilot_beluva.json")) as f:
@@ -1510,9 +1576,19 @@ def main():
         exper = json.load(f)
     with open(os.path.join(args.results_dir, "pilot_stress_tests.json")) as f:
         stress = json.load(f)
+    supp_path = os.path.join(args.results_dir, "pilot_supplementary.json")
+    supp = json.load(open(supp_path)) if os.path.exists(supp_path) else None
 
-    stats = compute_stats_summary(beluva, B=1000, seed=42)
-    if args.only_fig67_tables:
+    stats = compute_stats_summary(beluva, supp=supp, B=1000, seed=42)
+    if args.only_fig367_tables:
+        os.makedirs(args.results_dir, exist_ok=True)
+        os.makedirs(args.fig_dir, exist_ok=True)
+        with open(os.path.join(args.results_dir, "stats_summary.json"), "w") as f:
+            json.dump(stats, f, indent=2)
+        make_fig3(stats, args.fig_dir)
+        make_fig6(stress, args.fig_dir)
+        make_fig7(exper, beluva, args.fig_dir)
+    elif args.only_fig67_tables:
         os.makedirs(args.results_dir, exist_ok=True)
         os.makedirs(args.fig_dir, exist_ok=True)
         with open(os.path.join(args.results_dir, "stats_summary.json"), "w") as f:
@@ -1534,7 +1610,7 @@ def main():
         make_fig6(stress, args.fig_dir)
         make_fig7(exper, beluva, args.fig_dir)
 
-    write_latex_tables(beluva, ablation, exper, stress, stats, args.tab_dir)
+    write_latex_tables(beluva, ablation, exper, stress, stats, args.tab_dir, supp=supp)
     print("GENERATION_DONE", flush=True)
 
 

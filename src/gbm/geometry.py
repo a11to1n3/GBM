@@ -149,6 +149,13 @@ def extract_domain(
         z_bays = np.arange(z_min + 5.7, z_max - 1.0, 5.7, dtype=np.float32)
         near_truss = np.min(np.abs(ens.zs[:, None] - z_bays[None, :]), axis=1) <= 0.55
         feas = mask_3d & (Y_3d >= 3.0) & (Y_3d <= roof_y_3d - 0.35) & near_truss[None, None, :]
+    elif zone == "overhead_truss_alley":
+        # Combines 5.7m roof-truss bays with >= 4.0m central drive-through feed-alley clearance
+        min_y = np.where(np.abs(X_3d) <= 3.5, 4.0, 3.0)
+        z_min, z_max = float(ens.zs.min()), float(ens.zs.max())
+        z_bays = np.arange(z_min + 5.7, z_max - 1.0, 5.7, dtype=np.float32)
+        near_truss = np.min(np.abs(ens.zs[:, None] - z_bays[None, :]), axis=1) <= 0.55
+        feas = mask_3d & (Y_3d >= min_y) & (Y_3d <= roof_y_3d - 0.35) & near_truss[None, None, :]
     elif zone == "roof_near":
         # Purlin/truss-mounted band directly beneath gable roof (0.25m to 1.50m below ceiling, Y >= 3.0m)
         feas = mask_3d & (Y_3d >= 3.0) & (Y_3d >= roof_y_3d - 1.50) & (Y_3d <= roof_y_3d - 0.25)

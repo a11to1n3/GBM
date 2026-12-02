@@ -1,5 +1,5 @@
 """
-GBM — Topology-Constrained Multi-Scenario Sensor Placement (v2.0).
+GBM — Spatially Stratified Multi-Scenario Discrete Optimisation (v2.0.2).
 
 Core v2 API:
     run_method, solve_bcd, prepare_objective,
@@ -9,7 +9,7 @@ Legacy compatibility wrappers:
     find_optimal_k_points_gbm_2D, find_optimal_k_points_gbm_3D
 """
 
-__version__ = "2.0.0"
+__version__ = "2.0.2"
 
 from .core import find_optimal_k_points_gbm_2D, find_optimal_k_points_gbm_3D  # noqa: F401
 from .covers import (  # noqa: F401

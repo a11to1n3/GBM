@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""
-GBM Quickstart Example (Python script version)
+"""GBM Quickstart Example (Python script version — v0.1 legacy 2D compatibility wrapper).
 
-Demonstrates the core Gradient-Based Mapper (GBM) API using only synthetic data.
-No external CFD files required.
+For the full v2.0.2 multi-scenario 3D barn workflow with physical mounting clearances,
+joint CO2+NH3 manifolds, and held-out CV, see examples/barn_sensor_placement_workflow.py
+or the `gbm design` CLI. No external CFD files or PyTorch required on CPU.
 """
 
 import numpy as np

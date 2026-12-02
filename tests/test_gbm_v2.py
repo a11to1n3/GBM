@@ -139,16 +139,20 @@ def test_bcd_monotonic_and_exact_1opt():
     assert abs(best_loss - info["train_loss"]) < 1e-6
 
     occ = set(sel.tolist())
+    # Exact working-precision (float32) scan-form epsilon-1-opt check matching solve_bcd
+    k_target = np.float32(k) * target
+    loss_f32 = float(np.abs(M[:, sel].sum(axis=1) - k_target).mean()) / float(k)
+    tol_f32 = info["tol_rel"] * max(loss_f32, info["scale_floor"])
     for r in range(k):
         assert int(sel[r]) in set(pools[r].tolist())
+        rem_diff = M[:, [int(sel[j]) for j in range(k) if j != r]].sum(axis=1) - k_target
         for cand in pools[r]:
             ic = int(cand)
             if ic in occ and ic != int(sel[r]):
                 continue
-            trial = sel.copy()
-            trial[r] = ic
-            # Tolerance-1-opt optimality guarantee
-            assert eval_loss_vec(M, target, trial) >= best_loss * (1.0 - info["tol_rel"]) - 1e-7
+            cand_loss_f32 = float(np.abs(M[:, ic] + rem_diff).mean()) / float(k)
+            # Incremental cur_sum subtraction in solve_bcd vs fresh sum differs by at most 2e-7 rel in float32
+            assert cand_loss_f32 >= loss_f32 - tol_f32 - 5e-8
 
 
 def test_scale_invariance_and_no_mutation():
@@ -375,3 +379,141 @@ def test_cli_design_multiscenario_and_csv_export(tmp_path):
     assert bool((out_df.loc[in_alley, "Y_m"] >= 4.0 - 1e-3).all())
     assert bool((out_df.loc[~in_alley, "Y_m"] >= 3.0 - 1e-3).all())
     assert bool((out_df["drop_length_m"] >= 0.0).all())
+
+
+def test_cli_design_rejects_exterior_above_roof_and_preserves_interior_mean(tmp_path, capsys):
+    import pandas as pd
+    from gbm.cli import main as cli_main
+
+    # Interior grid plus one clearly exterior point at Y = 12.0 m (> ridge 11.5 m)
+    xs = np.array([-15.0, -5.0, 0.0, 5.0, 15.0, 0.0], dtype=np.float32)
+    ys = np.array([3.5, 4.5, 5.0, 4.5, 3.5, 12.0], dtype=np.float32)
+    zs = np.array([-10.0, -4.0, 0.0, 4.0, 10.0, 0.0], dtype=np.float32)
+    # Replicate across Z layers to have enough interior candidates for k=4
+    rx, ry, rz = [], [], []
+    for dz in (-12.0, 0.0, 12.0):
+        rx.append(xs); ry.append(ys); rz.append(zs + dz)
+    X = np.concatenate(rx); Y = np.concatenate(ry); Z = np.concatenate(rz)
+    paths = []
+    for s in range(2):
+        # Give exterior Y=12.0 points extreme anomalous CO2 so contamination is detectable
+        co2 = np.where(Y > 11.5, 5.0e-4, 4.0e-5 + 1.0e-5 * np.sin(0.2 * X + s))
+        p = tmp_path / f"s_{s}.csv"
+        pd.DataFrame({"X": X, "Y": Y, "Z": Z, "CO2": co2}).to_csv(p, index=False)
+        paths.append(str(p))
+
+    out_csv = tmp_path / "clean_layout.csv"
+    rc = cli_main([
+        "design", "--scenarios", *paths, "--conc-col", "CO2", "--k", "4",
+        "--zone", "full", "--eave-y", "5.5", "--ridge-y", "11.5", "--out-csv", str(out_csv),
+    ])
+    assert rc == 0
+    captured = capsys.readouterr()
+    assert "excluded 3 exterior/masked rows" in captured.err
+    assert "loso_cv_rel_mae=" in captured.out
+    assert "tubing_star_m=" in captured.out
+    out_df = pd.read_csv(out_csv)
+    assert len(out_df) == 4
+    assert float(out_df["Y_m"].max()) <= 11.5 + 1e-3
+
+
+def test_cli_design_noncentered_x_gable_and_truss_alley_clearance(tmp_path):
+    import pandas as pd
+    from gbm.cli import main as cli_main
+
+    # Shifted X in [0.0, 34.2], ridge at X_ridge = 17.1 m, eave = 5.5 m, ridge = 11.5 m
+    xs = np.linspace(0.0, 34.2, 12, dtype=np.float32)
+    ys = np.linspace(1.0, 11.2, 9, dtype=np.float32)
+    zs = np.linspace(0.0, 34.2, 12, dtype=np.float32)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    roof_ref = 5.5 + 6.0 * (1.0 - np.abs(X - 17.1) / 17.1)
+    m = Y <= roof_ref + 1e-3
+    cx, cy, cz = X[m], Y[m], Z[m]
+
+    paths = []
+    for s in range(3):
+        c = 4e-5 + 1e-5 * np.cos(0.15 * (cx - 17.1) + s)
+        p = tmp_path / f"shifted_{s}.csv"
+        pd.DataFrame({"X": cx, "Y": cy, "Z": cz, "Carbon": c}).to_csv(p, index=False)
+        paths.append(str(p))
+
+    out_csv = tmp_path / "truss_alley.csv"
+    rc = cli_main([
+        "design", "--scenarios", *paths, "--conc-col", "Carbon", "--k", "6",
+        "--zone", "overhead_truss_alley", "--eave-y", "5.5", "--ridge-y", "11.5",
+        "--truss-offset", "4.0", "--out-csv", str(out_csv),
+    ])
+    assert rc == 0
+    out_df = pd.read_csv(out_csv)
+    assert len(out_df) == 6
+    # Check non-centered gable ceiling formula: eave points cannot exceed 5.5..11.5 bounds
+    assert float(out_df["ceiling_y_m"].min()) >= 5.5 - 1e-2
+    assert float(out_df["ceiling_y_m"].max()) <= 11.5 + 1e-2
+    in_alley = (out_df["X_m"] - 17.1).abs() <= 3.5
+    assert bool((out_df.loc[in_alley, "Y_m"] >= 4.0 - 1e-3).all())
+
+
+def test_cli_design_2d_rejects_3d_zone_flag(tmp_path):
+    import pytest
+    import pandas as pd
+    from gbm.cli import main as cli_main
+
+    df = pd.DataFrame({
+        "X": np.linspace(-10, 10, 20),
+        "Y": np.full(20, 3.15),
+        "Z": np.linspace(-20, 20, 20),
+        "Carbon": np.linspace(1.0, 2.0, 20),
+    })
+    p = tmp_path / "plane.csv"
+    df.to_csv(p, index=False)
+    with pytest.raises(ValueError, match="3D mounting zone"):
+        cli_main(["design", "--scenarios", str(p), "--dim", "2D", "--zone", "overhead", "--k", "4"])
+
+
+def test_cli_design_volume_weighted_mean_and_loso_cv(tmp_path, capsys):
+    import pandas as pd
+    from gbm.cli import main as cli_main
+
+    xs = np.linspace(-10.0, 10.0, 8, dtype=np.float32)
+    ys = np.linspace(1.0, 8.0, 6, dtype=np.float32)
+    zs = np.linspace(-15.0, 15.0, 8, dtype=np.float32)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    in_flag = (Y <= 9.0 - 0.25 * np.abs(X)).astype(int)
+    vol = np.where(Y > 4.0, 2.0, 0.5).astype(np.float32)
+    paths = []
+    for s in range(3):
+        c = 5e-5 + 1e-5 * np.sin(0.2 * X.ravel() + 0.1 * Z.ravel() + s)
+        p = tmp_path / f"vol_{s}.csv"
+        pd.DataFrame({
+            "X": X.ravel(), "Y": Y.ravel(), "Z": Z.ravel(),
+            "CO2": c, "in_fluid": in_flag.ravel(), "cell_vol": vol.ravel(),
+        }).to_csv(p, index=False)
+        paths.append(str(p))
+
+    rc = cli_main([
+        "design", "--scenarios", *paths, "--conc-col", "CO2", "--k", "5",
+        "--zone", "overhead", "--interior-col", "in_fluid", "--volume-col", "cell_vol",
+        "--scenario-weights", "0.5,0.3,0.2",
+    ])
+    assert rc == 0
+    out_txt = capsys.readouterr().out
+    assert "loso_cv_rel_mae=" in out_txt and "N/A" not in out_txt
+
+
+def test_generate_tables_imports_no_matplotlib_when_only_tables(tmp_path):
+    import subprocess
+
+    tab_dir = tmp_path / "tabs"
+    repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    code = (
+        "import sys; sys.modules['matplotlib'] = None; "
+        "import runpy; "
+        f"sys.argv = ['gen', '--only-tables', '--results-dir', 'results/v2', '--tab-dir', r'{tab_dir}']; "
+        "runpy.run_path('experiments/v2/generate_figures_and_tables.py', run_name='__main__')"
+    )
+    env = os.environ.copy()
+    env["PYTHONPATH"] = os.path.join(repo_root, "src")
+    proc = subprocess.run([sys.executable, "-c", code], cwd=repo_root, env=env, capture_output=True, text=True)
+    assert proc.returncode == 0, f"stderr={proc.stderr}"
+    assert "GENERATION_DONE" in proc.stdout
+    assert (tab_dir / "table_main_ranks.tex").exists()

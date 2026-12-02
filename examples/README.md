@@ -1,36 +1,37 @@
-# GBM Examples
+# GBM Examples (v2.0.2)
 
-Runnable notebooks and scripts demonstrating the Gradient-Based Mapper (GBM) method and all eight baselines.
+Runnable scripts and legacy notebooks demonstrating **GBM (Spatially Stratified Multi-Scenario Discrete Optimisation)** on synthetic barn fields. No external CFD archives or GPUs are required.
 
-All examples use only synthetic data generated on the fly. No external CFD files or Zenodo downloads are required.
+## Recommended v2.0.2 Practitioner Entry Points
 
-## Notebooks (8 total)
+- **`barn_sensor_placement_workflow.py`** — End-to-end agricultural commissioning demo across 12 wind/ventilation scenarios on a 3D gable-roof barn (`5.7 m` roof trusses + `4.0 m` feed-alley clearance, true interior masking, joint `CO2+NH3` optimisation, held-out CV, 2-sensor dropout resilience, drop-tube lengths, and manifold tubing estimate).
+- **`gbm design` CLI** — Run directly on multi-scenario CSV exports:
+  ```bash
+  gbm design --scenarios s1.csv s2.csv s3.csv \
+    --conc-col CO2,NH3 --k 10 --zone overhead_truss_alley \
+    --out-csv layout.csv
+  ```
+- **`quickstart.py`** — Minimal single-field Python check calling the legacy v0.1 2D compatibility wrapper.
+
+## Installation & Execution
+
+```bash
+pip install -e .
+python examples/barn_sensor_placement_workflow.py
+python examples/quickstart.py
+```
+
+## Legacy v0.1 Compatibility Notebooks (8 total)
+
+The notebooks below exercise the legacy single-field `find_optimal_k_points_gbm_2D` / `3D` compatibility wrappers kept in `src/gbm/core/` alongside an optional `torch` + `jupyter` install; for full v2.0.2 paper benchmarks, see [`docs/reproducibility.md`](../docs/reproducibility.md).
 
 | Notebook | Purpose |
 |----------|---------|
-| `01_quickstart_synthetic.ipynb` | Basic GBM usage on a tiny synthetic 2D field. Recommended starting point. |
-| `02_gbm_vs_baselines.ipynb` | GBM vs. a subset of the 2D baselines on the same synthetic field. |
-| `03_3d_gbm_quickstart.ipynb` | 3D GBM (D-1 pillars / GBM-XZ) on a synthetic volume. |
-| `04_3d_baselines_comparison.ipynb` | GBM-3D vs. several 3D baselines (greedy, uniform, etc.). |
-| `05_3d_full_baseline_sweep.ipynb` | Full side-by-side comparison of GBM-3D vs. all eight available 3D baselines on one synthetic volume, with a summary table. |
-| `06_3d_runtime_benchmark.ipynb` | Wall-clock timing of GBM-3D vs. multiple 3D baselines (useful for regression checks and runtime claims). |
-| `07_kmedoids_3d_demo.ipynb` | Minimal exercise of the newly ported `kmedoids_3D` (PAM + subgradient refinement). |
-| `08_3d_sensitivity.ipynb` | Sensitivity sweep of GBM-3D hyperparameters (overlap, lr, epochs) on synthetic 3D data. |
-
-## Python Scripts
-
-- `quickstart.py` — Plain-Python equivalent of the first notebook (no Jupyter required).
-
-## Running the Examples
-
-```bash
-# From the GBM repo root
-pip install -e ".[dev]"          # or at minimum torch + jupyter
-jupyter notebook examples/       # or run the .py scripts directly
-```
-
-## Scope and Limitations
-
-These examples are intentionally minimal and self-contained. They let you verify that the core GBM API and all 3D baseline ports work correctly without the full 242-scenario Zenodo dataset.
-
-For the actual paper results (full 242 scenarios, deployable-layout heatmaps, statistical tests, etc.) follow the instructions in the relevant `experiments/<family>/README.md` together with the Zenodo archives.
+| `01_quickstart_synthetic.ipynb` | Basic 2D compatibility wrapper on a synthetic field |
+| `02_gbm_vs_baselines.ipynb` | Legacy 2D wrapper vs baseline comparators |
+| `03_3d_gbm_quickstart.ipynb` | 3D legacy wrapper (`D-1` rectangular cover) on a synthetic volume |
+| `04_3d_baselines_comparison.ipynb` | Legacy 3D wrapper vs baselines |
+| `05_3d_full_baseline_sweep.ipynb` | Side-by-side legacy 3D wrapper sweep |
+| `06_3d_runtime_benchmark.ipynb` | Legacy single-field wall-clock timing |
+| `07_kmedoids_3d_demo.ipynb` | Legacy `kmedoids_3D` demo |
+| `08_3d_sensitivity.ipynb` | Legacy hyperparameter sweep |

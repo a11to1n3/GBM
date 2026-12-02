@@ -2,12 +2,12 @@
 \begin{table*}[htbp]
 \centering
 \small
-\caption{Practical livestock-barn deployment guide: (a) BeLuVa held-out Rel MAE (\% $\pm$ SD), P95 error, physical error (CO$_2$ in ppm; NH$_3$ strictly relative \% passive tracer), and $k=10$ empirical elevation $Y$ IQR across $k\in\{5,10,20\}$; (b) \citet{janke2020dataset} Dummerstorf 6-line subset selection (\texttt{Direct-BCD-MS} vs brute-force \texttt{Exact-MS} and \texttt{All-Subsets-Mean}; consensus lines over 4 wind-sector folds) covering single-gas excess and CO$_2$-balance emission ratios.}
+\caption{Practical livestock-barn deployment guide: (a) BeLuVa held-out Rel MAE (\% $\pm$ SD), P95 error, physical error (CO$_2$ in ppm; NH$_3$ strictly relative \% passive tracer), $k=10$ empirical elevation $Y$ IQR across $k\in\{5,10,20\}$, and zero-CFD cross-barn normalised transfer ($LW\in\{2,3,4\}$ pairwise). Estimated central-manifold star tubing runs (\texttt{overhead\_truss}, $k=5/10/20$): $LW2$ (129/251/490\,m) and $LW4$ (194/410/820\,m). (b) \citet{janke2020dataset} Dummerstorf 6-line redundancy / subsampling analysis (\texttt{Direct-BCD-MS} vs \texttt{Exact-MS}, \texttt{Greedy-Joint-MS}, and \texttt{All-Subsets-Mean}; at $k=3$, triads and their complements share equal error vs the 6-line mean; at $k=4$, errors equal half of the complementary 2-line error).}
 \label{tab:deployment_guide}
 \resizebox{\textwidth}{!}{%
 \begin{tabular}{ll lll r}
 \toprule
-\multicolumn{6}{c}{(a) BeLuVa Simulated Barn Deployment Budget \& Elevation Guide (Mean Across $LW\in\{2,3,4\}$)} \\
+\multicolumn{6}{c}{(a) BeLuVa Simulated Barn Deployment Budget, Transfer \& Elevation Guide (Mean Across $LW\in\{2,3,4\}$)} \\
 Deployment Configuration & Solver & $k=5$ & $k=10$ (w/ P95) & $k=20$ & Median $Y$ [IQR] ($k=10$) \\
 \midrule
 3D Full Volume (CO$_2$, 20 splits) & GBM-SV-MS & 8.61$\pm$1.67\% (4.09\,ppm) & 6.33$\pm$1.30\% (2.96\,ppm, P95 15.3\%) & 4.34$\pm$0.93\% (2.01\,ppm) & 4.34\,m [3.13--5.45] \\
@@ -19,16 +19,17 @@ Deployment Configuration & Solver & $k=5$ & $k=10$ (w/ P95) & $k=20$ & Median $Y
 3D Overhead $Y\ge 3.0$\,m (NH$_3$, 10 splits) & GBM-MS & 11.74$\pm$2.20\% & 8.76$\pm$1.23\% & 6.92$\pm$0.87\% & 3.38\,m [3.15--4.57] \\
 3D Joint CO$_2$+NH$_3$ (10 splits) & GBM-SV-MS & 8.78\% (4.1\,ppm) / 11.27\% (ratio 13.27\%) & 6.34\% (3.0\,ppm) / 9.21\% (ratio 10.25\%) & 4.49\% (2.1\,ppm) / 6.91\% (ratio 8.18\%) & 4.15\,m [2.69--5.60] \\
 3D Overhead Joint CO$_2$+NH$_3$ (10 splits) & GBM-SV-MS & 9.51\% (4.6\,ppm) / 11.94\% (ratio 14.41\%) & 7.02\% (3.3\,ppm) / 9.00\% (ratio 10.68\%) & 5.13\% (2.4\,ppm) / 7.32\% (ratio 8.75\%) & 3.42\,m [3.15--4.43] \\
+Zero-CFD Cross-Barn Transfer (5.7\,m Truss, 6 pairs) & Norm.\,GBM-SV-MS & -- & 9.42\% CO$_2$ / 9.83\% NH$_3$ (Stag: 19.0/18.2\%, Unif: 20.4/21.1\%) & -- & Norm.\ $(X,Z)$ \\
 \midrule
-\multicolumn{6}{c}{(b) Dummerstorf 6-Line Subset Selection Out-of-Sample (\citealp{janke2020dataset}; Leave-Wind-Sector 4-Fold)} \\
+\multicolumn{6}{c}{(b) Dummerstorf 6-Line Redundancy Analysis Out-of-Sample (\citealp{janke2020dataset}; Leave-Wind-Sector 4-Fold)} \\
 Budget ($k$ of 6 lines) & Solver / Reference & Consensus Lines (Excess CO$_2$) & Excess CO$_2$ / NH$_3$ / CH$_4$ & Joint $\Delta$NH$_3$/$\Delta$CO$_2$ & Joint $\Delta$CH$_4$/$\Delta$CO$_2$ \\
 \midrule
 $k=2$ lines & Direct-BCD-MS & \texttt{n-in}, \texttt{s-in} & 26.86\% / 27.66\% / 25.27\% & 48.26\% & 23.52\% \\
-$k=2$ ref. & Exact-MS / All-Sub. & \texttt{n-in}, \texttt{s-in} & 26.86/27.66/25.27 (All: 37.8/40.1/39.4\%) & 48.26\% & 23.52\% \\
+$k=2$ ref. & Ex. / Gr. / All-Sub. & \texttt{n-in}, \texttt{s-in} & Ex: 26.86/27.66/25.27 (All: 37.8/40.1/39.4\%) & Ex 48.26 / Gr 23.71 / All 46.11\% & Ex 23.52 / Gr 11.00 / All 18.90\% \\
 $k=3$ lines & Direct-BCD-MS & \texttt{m-in}, \texttt{n-in}, \texttt{s-in} (2/4 folds) & 20.72\% / 17.66\% / 18.54\% & 23.92\% & 11.24\% \\
-$k=3$ ref. & Exact-MS / All-Sub. & \texttt{e-in}, \texttt{m-in-up}, \texttt{w-in} (2/4 folds) & 20.72/17.66/18.54 (All: 26.8/28.4/27.8\%) & 30.11\% & 13.51\% \\
+$k=3$ ref. & Ex. / Gr. / All-Sub. & \texttt{e-in}, \texttt{m-in-up}, \texttt{w-in} (2/4 folds) & Ex: 20.72/17.66/18.54 (All: 26.8/28.4/27.8\%) & Ex 30.11 / Gr 20.11 / All 26.52\% & Ex 13.51 / Gr 8.31 / All 10.01\% \\
 $k=4$ lines & Direct-BCD-MS & \texttt{e-in}, \texttt{m-in}, \texttt{m-in-up}, \texttt{w-in} & 13.43\% / 13.83\% / 12.63\% & 14.51\% & 6.82\% \\
-$k=4$ ref. & Exact-MS / All-Sub. & \texttt{e-in}, \texttt{m-in}, \texttt{m-in-up}, \texttt{w-in} & 13.43/13.83/12.63 (All: 18.9/20.1/19.7\%) & 14.51\% & 6.82\% \\
+$k=4$ ref. & Ex. / Gr. / All-Sub. & \texttt{e-in}, \texttt{m-in}, \texttt{m-in-up}, \texttt{w-in} & Ex: 13.43/13.83/12.63 (All: 18.9/20.1/19.7\%) & Ex 14.51 / Gr 12.08 / All 15.57\% & Ex 6.82 / Gr 6.07 / All 5.99\% \\
 \bottomrule
 \end{tabular}%
 }

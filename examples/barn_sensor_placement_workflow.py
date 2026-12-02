@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
-"""Practitioner Barn Sensor Placement Workflow (v2.0, CPU synthetic demo).
+"""Practitioner Barn Sensor Placement Workflow (v2.0.2, CPU synthetic demo).
 
 Demonstrates the recommended agricultural commissioning workflow for a naturally
 ventilated gable-roof dairy barn (W = 34.2 m, L = 68.4 m, LW = 2) across 12
 wind/convection scenarios:
   1. Construct true interior gable-roof domain (excluding exterior air above roof).
   2. Apply practical mounting clearances (4.0 m feed alley & 5.7 m roof trusses).
-  3. Jointly optimise k = 10 dual-gas (CO2 + NH3) locations using GBM-SV-MS.
+  3. Jointly optimise k = 10 dual-gas (CO2 + NH3) locations using GBM-SV-MS and evaluate
+     held-out Leave-One-Angle-Out CV as well as in-sample fit.
   4. Compare CO2-only vs joint placement on CO2-balance ratio MAE (Delta NH3 / Delta CO2),
-     print an installable drop-tube schedule, and check 1- & 2-sensor dropout resilience.
+     print an installable drop-tube schedule, estimate star tubing length, and check dropout.
 """
 from __future__ import annotations
 
@@ -109,6 +110,18 @@ def main():
         f"NH3 {dropout_mae(C_nh3_z, mu_nh3, sel_joint, 2):.2f}% (BCD sweeps={info_j['n_sweeps']}, hit_cap={info_j['hit_cap']})"
     )
 
+    # 3-fold Leave-One-Angle-Out CV check (4 scenarios per angle block)
+    cv_c, cv_n = [], []
+    for f_i in range(3):
+        te = np.arange(f_i * 4, (f_i + 1) * 4)
+        tr = np.concatenate([np.arange(0, f_i * 4), np.arange((f_i + 1) * 4, 12)])
+        M_tr_j = np.vstack([M_c[tr], M_n[tr]])
+        t_tr_j = np.concatenate([t_c[tr], t_n[tr]])
+        sel_f, _ = solve_bcd(M_tr_j, t_tr_j, coords_z, pools, n_starts=3, force_cpu=True)
+        cv_c.append(compute_metrics(C_co2_z[te], mu_co2[te], sel_f, gas="CO2")["rel_mae_pct"])
+        cv_n.append(compute_metrics(C_nh3_z[te], mu_nh3[te], sel_f, gas="NH3")["rel_mae_pct"])
+    print(f"Held-out 3-fold Angle-Block CV (Joint CO2+NH3): CO2 {np.mean(cv_c):.2f}% | NH3 {np.mean(cv_n):.2f}%")
+
     # Step 4: Print installable truss-bay drop-tube commissioning table
     print("\nCommissioning Table (Joint CO2+NH3, 5.7 m Truss Bays, 4.0 m Alley Clearance):")
     print(f"  {'ID':>2s}  {'X (m)':>7s}  {'Y (m)':>7s}  {'Z (m)':>7s}  {'Roof Y (m)':>10s}  {'Drop (m)':>8s}")
@@ -116,6 +129,8 @@ def main():
     rz = roof_z[sel_joint]
     for i, ((px, py, pz), ry) in enumerate(zip(pts, rz), 1):
         print(f"  {i:2d}  {px:7.2f}  {py:7.2f}  {pz:7.2f}  {ry:10.2f}  {max(0.0, ry - py):8.2f}")
+    star_m = float(np.sum(np.abs(pts - np.array([0.0, 4.0, 0.0], dtype=np.float32)[None, :])))
+    print(f"\nEstimated Manhattan star tubing run to central manifold (0, 4.0, 0): {star_m:.1f} m ({star_m / k:.1f} m/inlet)")
 
 
 if __name__ == "__main__":
