@@ -1,15 +1,19 @@
 """
-GBM — Spatially Stratified Multi-Scenario Discrete Optimisation (v2.0.2).
+GBM — Spatially Stratified Multi-Scenario Discrete Optimisation (v2.1.0).
 
-Core v2 API:
-    run_method, solve_bcd, prepare_objective,
+Core v2.1 API:
+    run_method, solve_bcd, solve_bcd_morse, prune_pools_by_morse, prepare_objective,
     build_d_minus_1_cover, build_soft_voronoi_cover, build_data_driven_mapper_cover,
-    load_beluva_lw, extract_domain, compute_metrics, make_beluva_splits
+    load_beluva_lw, extract_domain, compute_metrics, make_beluva_splits,
+    has_perseus, compute_cubical_persistence, featurize_perseus_barcodes,
+    compute_topological_scenario_weights, select_perseus_coreset,
+    compute_flag_nerve_homology, compute_cubical_morse_prominence,
+    compute_cubical_morse_extremality, compute_graph_morse_extremality
 Legacy compatibility wrappers:
     find_optimal_k_points_gbm_2D, find_optimal_k_points_gbm_3D
 """
 
-__version__ = "2.0.2"
+__version__ = "2.1.0"
 
 from .core import find_optimal_k_points_gbm_2D, find_optimal_k_points_gbm_3D  # noqa: F401
 from .covers import (  # noqa: F401
@@ -34,33 +38,65 @@ from .methods import (  # noqa: F401
     fit_pod_qr_ridge_cv,
     precompute_2stage_coords,
     prepare_objective,
+    prune_pools_by_morse,
     run_method,
     solve_bcd,
+    solve_bcd_morse,
 )
 from .splits import make_beluva_splits  # noqa: F401
+from .topology import (  # noqa: F401
+    build_cover_nerve_filtration,
+    build_intrinsic_geodesic_mapper_cover,
+    compute_cubical_morse_extremality,
+    compute_cubical_morse_prominence,
+    compute_cubical_persistence,
+    compute_flag_nerve_homology,
+    compute_graph_morse_extremality,
+    compute_topological_scenario_weights,
+    featurize_cubical_field,
+    featurize_perseus_barcodes,
+    fit_barcode_bounds,
+    has_perseus,
+    select_perseus_coreset,
+)
 
 __all__ = [
     "__version__",
     "BarnEnsemble",
     "aggregate_2stage_from_precomputed",
     "build_coordinate_cover",
+    "build_cover_nerve_filtration",
     "build_d_minus_1_cover",
     "build_data_driven_mapper_cover",
+    "build_intrinsic_geodesic_mapper_cover",
     "build_soft_voronoi_cover",
+    "compute_cubical_morse_extremality",
+    "compute_cubical_morse_prominence",
+    "compute_cubical_persistence",
+    "compute_flag_nerve_homology",
+    "compute_graph_morse_extremality",
     "compute_metrics",
+    "compute_topological_scenario_weights",
     "extract_domain",
     "factor_k_aspect",
+    "featurize_cubical_field",
+    "featurize_perseus_barcodes",
     "find_optimal_k_points_gbm_2D",
     "find_optimal_k_points_gbm_3D",
+    "fit_barcode_bounds",
     "fit_gable_roof_mask",
     "fit_nnls_simplex_weights",
     "fit_pod_qr_ridge",
     "fit_pod_qr_ridge_cv",
+    "has_perseus",
     "load_beluva_lw",
     "make_beluva_splits",
     "measure_cover_overlap",
     "precompute_2stage_coords",
     "prepare_objective",
+    "prune_pools_by_morse",
     "run_method",
+    "select_perseus_coreset",
     "solve_bcd",
+    "solve_bcd_morse",
 ]

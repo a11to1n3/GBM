@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gbm"
-version = "2.0.2"
-description = "Spatially stratified multi-scenario discrete optimisation (GBM v2.0.2) for indoor gas sensor placement in naturally ventilated livestock barns"
+version = "2.1.0"
+description = "Spatially stratified multi-scenario discrete optimisation (GBM v2.1.0) with Perseus persistent homology and Discrete Morse stability for indoor gas sensor placement"
 readme = "README.md"
 license = {text = "Apache-2.0"}
 authors = [
@@ -39,6 +39,7 @@ classifiers = [
 
 [project.optional-dependencies]
 gpu = ["torch>=2.0"]
+tda = ["perseus-tda>=6.0"]
 plotting = ["matplotlib>=3.7", "openpyxl>=3.1"]
 dev = ["pytest>=8.0", "ruff>=0.4"]
 

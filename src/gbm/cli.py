@@ -1,4 +1,4 @@
-"""GBM command-line interface (v2.0.2): single-field smoke run & multi-scenario barn design.
+"""GBM command-line interface (v2.1.0): single-field smoke run & multi-scenario barn design.
 
 Subcommands
 -----------
@@ -8,8 +8,9 @@ Subcommands
   true gable/interior domain masking, cell-volume weighting, Leave-One-Scenario-Out CV,
   barn mounting zones (`full`, `overhead`, `overhead_4m_alley`, `overhead_truss`,
   `overhead_truss_alley`, `roof_near`, `animal`), optional multi-gas concatenation
-  (`--conc-col CO2,NH3`), wind-rose scenario weights, dropout & tubing routing estimate,
-  and direct CSV export (`sensor_id, X_m, Y_m, Z_m, ceiling_y_m, drop_length_m, zone`).
+  (`--conc-col CO2,NH3`), wind-rose / Perseus topological scenario weights, Discrete Morse
+  extremality pruning & regularization (`--morse-prune-pct`, `--morse-reg`), dropout &
+  tubing routing estimate, and direct CSV export.
 """
 from __future__ import annotations
 
@@ -24,8 +25,10 @@ import pandas as pd
 from scipy.sparse.csgraph import minimum_spanning_tree
 from scipy.spatial.distance import pdist, squareform
 
+from .covers import build_soft_voronoi_cover
 from .geometry import compute_metrics
-from .methods import run_method
+from .methods import prepare_objective, prune_pools_by_morse, run_method, solve_bcd_morse
+from .topology import compute_graph_morse_extremality, compute_topological_scenario_weights
 
 KNOWN_METHODS = [
     "GBM-SV-MS",
@@ -214,10 +217,137 @@ def _apply_scenario_weights_training(
     return C_train[idx_arr], mu_train[idx_arr]
 
 
+def _fields_to_cubical_grids(
+    c_mat: np.ndarray, coords: np.ndarray, dim: str
+) -> List[np.ndarray]:
+    """Rasterize scenario vectors onto regular 2D/3D NaN-masked cubical arrays."""
+    axes = [0, 1] if dim == "2D" else [0, 1, 2]
+    uniques = [np.unique(np.round(coords[:, ax].astype(np.float64), 4)) for ax in axes]
+    shape = tuple(len(u) for u in uniques)
+    n_pts = len(coords)
+    prod_sz = int(np.prod(shape))
+    if prod_sz > 0 and prod_sz <= max(200_000, 8 * n_pts):
+        idx_per_ax = [
+            np.searchsorted(u, np.round(coords[:, ax].astype(np.float64), 4))
+            for ax, u in zip(axes, uniques)
+        ]
+        flat_idx = np.ravel_multi_index(idx_per_ax, shape)
+        grids: List[np.ndarray] = []
+        for s in range(c_mat.shape[0]):
+            g = np.full(prod_sz, np.nan, dtype=np.float64)
+            g[flat_idx] = c_mat[s].astype(np.float64)
+            grids.append(g.reshape(shape))
+        return grids
+
+    bins_shape = (32, 32) if dim == "2D" else (24, 16, 24)
+    norm_ax = []
+    for ax, nb in zip(axes, bins_shape):
+        lo = float(coords[:, ax].min())
+        span = max(float(coords[:, ax].max() - lo), 1e-6)
+        b = np.clip(np.floor((coords[:, ax] - lo) / span * nb).astype(int), 0, nb - 1)
+        norm_ax.append(b)
+    flat_idx = np.ravel_multi_index(norm_ax, bins_shape)
+    counts = np.bincount(flat_idx, minlength=int(np.prod(bins_shape))).astype(np.float64)
+    nz = counts > 0
+    grids = []
+    for s in range(c_mat.shape[0]):
+        sums = np.bincount(
+            flat_idx, weights=c_mat[s].astype(np.float64), minlength=int(np.prod(bins_shape))
+        )
+        g = np.full(int(np.prod(bins_shape)), np.nan, dtype=np.float64)
+        g[nz] = sums[nz] / counts[nz]
+        grids.append(g.reshape(bins_shape))
+    return grids
+
+
+def _combine_perseus_scenario_weights(
+    c_zone_rows: np.ndarray,
+    coords: np.ndarray,
+    dim: str,
+    n_species: int,
+    base_weights: Optional[np.ndarray],
+    perseus_alpha: float,
+) -> Optional[np.ndarray]:
+    """Combine user wind-rose weights with leak-free Perseus persistence weights."""
+    n_sc = c_zone_rows.shape[0] // max(int(n_species), 1)
+    if float(perseus_alpha) == 0.0:
+        return base_weights
+    w_accum = np.zeros(n_sc, dtype=np.float64)
+    for sp_i in range(n_species):
+        sl = slice(sp_i * n_sc, (sp_i + 1) * n_sc)
+        grids = _fields_to_cubical_grids(c_zone_rows[sl], coords, dim)
+        w_sp = compute_topological_scenario_weights(
+            grids, gamma=float(perseus_alpha), coeff="Q", maxdim=1
+        )
+        w_accum += w_sp
+    w_pers = w_accum / max(float(n_species), 1.0)
+    w_pers /= float(w_pers.sum())
+    if base_weights is None:
+        return w_pers
+    w_comb = base_weights * w_pers
+    return w_comb / float(w_comb.sum())
+
+
+def _fit_design_layout(
+    method: str,
+    c_fit: np.ndarray,
+    mu_fit: np.ndarray,
+    coords: np.ndarray,
+    k: int,
+    dim: str,
+    lw: int,
+    seed: int,
+    morse_prune_pct: float = 0.0,
+    morse_reg: float = 0.0,
+) -> Tuple[np.ndarray, Dict[str, object]]:
+    """Dispatch sensor design optimization with optional Graph-Morse stability."""
+    if float(morse_prune_pct) <= 0.0 and float(morse_reg) <= 0.0:
+        return run_method(method, c_fit, mu_fit, coords, k=k, dim=dim, lw=lw, seed=seed)
+
+    tau = compute_graph_morse_extremality(coords, c_fit, k_nn=6)
+    if method == "GBM-SV-MS":
+        proj = coords[:, [0, 2]] if (dim.upper() == "3D" and coords.shape[1] == 3) else coords
+        pools = build_soft_voronoi_cover(proj, k=k, overlap_pct=50.0, seed=seed)
+        if float(morse_prune_pct) > 0.0:
+            pools = prune_pools_by_morse(pools, tau, prune_pct=float(morse_prune_pct))
+        M, target = prepare_objective(c_fit, mu_fit, objective="rel")
+        return solve_bcd_morse(
+            M,
+            target,
+            coords,
+            pools,
+            extremality=tau,
+            morse_reg=float(morse_reg),
+        )
+
+    if float(morse_reg) > 0.0:
+        raise ValueError("--morse-reg requires --method GBM-SV-MS in gbm design.")
+
+    # Prune top extreme candidate subset for general baseline comparison
+    thresh = float(np.quantile(tau, 1.0 - float(morse_prune_pct) / 100.0))
+    keep = (tau < thresh) | (tau <= 0.0)
+    min_keep = min(len(coords), max(int(k), 2 * int(k)))
+    if int(keep.sum()) < min_keep:
+        keep_idx = np.sort(np.argsort(tau, kind="mergesort")[:min_keep])
+    else:
+        keep_idx = np.flatnonzero(keep)
+    sel_sub, info = run_method(
+        method,
+        c_fit[:, keep_idx],
+        mu_fit,
+        coords[keep_idx],
+        k=k,
+        dim=dim,
+        lw=lw,
+        seed=seed,
+    )
+    return keep_idx[sel_sub], info
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(
         prog="gbm",
-        description="Spatially stratified multi-scenario sensor placement CLI (v2.0.2) for ventilated livestock buildings",
+        description="Spatially stratified multi-scenario sensor placement CLI (v2.1.0) for ventilated livestock buildings",
     )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
@@ -264,6 +394,24 @@ def main(argv: Optional[List[str]] = None) -> int:
         "--scenario-weights",
         default=None,
         help="Optional comma-separated positive weights (e.g. wind-rose frequencies) matching --scenarios order",
+    )
+    p_des.add_argument(
+        "--perseus-weights",
+        type=float,
+        default=0.0,
+        help="Perseus persistence scenario-weighting exponent alpha (0 disables; requires perseus-tda)",
+    )
+    p_des.add_argument(
+        "--morse-prune-pct",
+        type=float,
+        default=0.0,
+        help="Prune top X%% highest Graph-Morse extremality candidate cells before cover optimization (0 disables)",
+    )
+    p_des.add_argument(
+        "--morse-reg",
+        type=float,
+        default=0.0,
+        help="Discrete Morse extremality regularization weight lambda >= 0 in BCD objective (0 disables)",
     )
     p_des.add_argument("--no-cv", action="store_true", help="Skip Leave-One-Scenario-Out cross-validation check")
     p_des.add_argument("--seed", type=int, default=0)
@@ -359,8 +507,18 @@ def main(argv: Optional[List[str]] = None) -> int:
         z_ax = 1 if args.dim == "2D" else 2
         lw = args.lw if args.lw > 0 else max(1, int(round(np.ptp(coords[:, z_ax]) / max(float(np.ptp(coords[:, 0])), 1e-6))))
 
-        c_fit, mu_fit = _apply_scenario_weights_training(c_zone, mu_full, len(conc_cols), sc_weights)
-        sel, info = run_method(
+        coords_in = coords_raw[interior_mask]
+        c_in = c_raw[:, interior_mask]
+        sc_weights_eff = _combine_perseus_scenario_weights(
+            c_in,
+            coords_in,
+            args.dim,
+            len(conc_cols),
+            sc_weights,
+            args.perseus_weights,
+        )
+        c_fit, mu_fit = _apply_scenario_weights_training(c_zone, mu_full, len(conc_cols), sc_weights_eff)
+        sel, info = _fit_design_layout(
             args.method,
             c_fit,
             mu_fit,  # Always evaluate against true interior domain mean mu_full!
@@ -369,6 +527,8 @@ def main(argv: Optional[List[str]] = None) -> int:
             dim=args.dim,
             lw=lw,
             seed=args.seed,
+            morse_prune_pct=args.morse_prune_pct,
+            morse_reg=args.morse_reg,
         )
 
         # Evaluate in-sample error AND Leave-One-Scenario-Out / 10-fold CV error when n_scenarios >= 2
@@ -397,8 +557,16 @@ def main(argv: Optional[List[str]] = None) -> int:
             for tr_s, te_s in folds:
                 tr_rows = np.array([ci * n_sc + int(s) for ci in range(len(conc_cols)) for s in tr_s], dtype=np.int32)
                 w_tr = sc_weights[tr_s] if sc_weights is not None else None
-                c_f_tr, mu_f_tr = _apply_scenario_weights_training(c_zone[tr_rows], mu_full[tr_rows], len(conc_cols), w_tr)
-                sel_cv, _ = run_method(
+                w_tr_eff = _combine_perseus_scenario_weights(
+                    c_in[tr_rows],
+                    coords_in,
+                    args.dim,
+                    len(conc_cols),
+                    w_tr,
+                    args.perseus_weights,
+                )
+                c_f_tr, mu_f_tr = _apply_scenario_weights_training(c_zone[tr_rows], mu_full[tr_rows], len(conc_cols), w_tr_eff)
+                sel_cv, _ = _fit_design_layout(
                     args.method,
                     c_f_tr,
                     mu_f_tr,
@@ -407,6 +575,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                     dim=args.dim,
                     lw=lw,
                     seed=args.seed,
+                    morse_prune_pct=args.morse_prune_pct,
+                    morse_reg=args.morse_reg,
                 )
                 for s in te_s:
                     cv_sc_w.append(float(sc_weights[int(s)]) if sc_weights is not None else 1.0)

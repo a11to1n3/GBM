@@ -517,3 +517,159 @@ def test_generate_tables_imports_no_matplotlib_when_only_tables(tmp_path):
     assert proc.returncode == 0, f"stderr={proc.stderr}"
     assert "GENERATION_DONE" in proc.stdout
     assert (tab_dir / "table_main_ranks.tex").exists()
+    assert (tab_dir / "table_perseus_topology.tex").exists()
+
+
+def test_cubical_morse_chebyshev1_matches_h0_prominence():
+    from gbm.topology import (
+        compute_cubical_morse_extremality,
+        compute_cubical_morse_prominence,
+        compute_graph_morse_extremality,
+    )
+
+    # 2D grid with masked exterior NaN and two minima separated diagonally at saddle 2.0
+    # vs 4-neighbor bridge at 8.0 -> verifies Chebyshev-1 diagonal T-construction merge!
+    grid = np.array(
+        [
+            [np.nan, 10.0, 9.0, 9.0, 9.0],
+            [10.0, 0.5, 8.0, 8.0, 9.0],
+            [9.0, 8.0, 2.0, 8.0, 9.0],
+            [9.0, 8.0, 8.0, 1.0, 9.0],
+            [9.0, 9.0, 9.0, 9.0, np.nan],
+        ],
+        dtype=np.float64,
+    )
+    prom_min, bars_min = compute_cubical_morse_prominence(grid, sign=1, essential_mode="inf")
+    assert np.isnan(prom_min[0, 0]) and np.isnan(prom_min[4, 4])
+    assert np.isinf(prom_min[1, 1])  # global min at 0.5
+    assert np.isclose(prom_min[3, 3], 2.0 - 1.0)  # younger min at 1.0 dies at diagonal saddle 2.0
+    finite_bars = bars_min[np.isfinite(bars_min[:, 1])]
+    assert finite_bars.shape == (1, 2)
+    assert np.allclose(finite_bars[0], [1.0, 2.0])
+
+    prom_max, _ = compute_cubical_morse_prominence(grid, sign=-1, essential_mode="span")
+    assert np.all(np.isfinite(prom_max[np.isfinite(grid)]))
+
+    # Verify hierarchical basin prominence agrees on isolated basin creator while also marking interior
+    prom_basin, _ = compute_cubical_morse_prominence(grid, sign=1, essential_mode="span", aggregation="basin")
+    assert np.isnan(prom_basin[0, 0]) and np.isnan(prom_basin[4, 4])
+    assert np.isclose(prom_basin[3, 3], 2.0 - 1.0)
+    assert np.isclose(prom_basin[1, 1], 0.0)
+
+    tau_cub = compute_cubical_morse_extremality(
+        np.stack([grid, grid * 1.5 + 0.2], axis=0)[:, np.isfinite(grid)],
+        dims=grid.shape,
+        grid_idx=np.flatnonzero(np.isfinite(grid)),
+    )
+    assert tau_cub.shape == (int(np.sum(np.isfinite(grid))),)
+    assert float(tau_cub.min()) >= 0.0 and float(tau_cub.max()) <= 2.0
+
+    xs, zs = np.meshgrid(np.arange(5), np.arange(5), indexing="ij")
+    pts = np.column_stack([xs.ravel(), zs.ravel()])
+    tau_graph = compute_graph_morse_extremality(pts, np.nan_to_num(grid.ravel(), nan=9.0)[None, :])
+    assert tau_graph.shape == (25,)
+    assert float(tau_graph.min()) >= 0.0 and float(tau_graph.max()) <= 2.0
+
+
+def test_prune_pools_and_solve_bcd_morse():
+    from gbm.covers import build_soft_voronoi_cover
+    from gbm.methods import prepare_objective, prune_pools_by_morse, solve_bcd, solve_bcd_morse
+
+    rng = np.random.default_rng(7)
+    coords = rng.uniform(0.0, 10.0, size=(60, 2)).astype(np.float32)
+    C = (1.0 + 0.3 * np.sin(coords[:, 0])[None, :] + rng.normal(0.0, 0.05, size=(10, 60))).astype(np.float32)
+    mu = C.mean(axis=1, dtype=np.float64)
+    M, target = prepare_objective(C, mu, objective="rel")
+    pools = build_soft_voronoi_cover(coords, k=4, overlap_pct=50.0, seed=0)
+
+    sel_base, info_base = solve_bcd(M, target, coords, pools, force_cpu=True)
+    tau = np.zeros(60, dtype=np.float64)
+    tau[sel_base[0]] = 1.0
+    tau[sel_base[1]] = 0.9
+
+    pruned = prune_pools_by_morse(pools, tau, prune_pct=20.0, min_per_pool=1)
+    assert len(pruned) == len(pools)
+    assert all(len(p) >= 1 for p in pruned)
+    # Regular cells with tau == 0 are never pruned
+    for orig, pr in zip(pools, pruned):
+        zero_orig = {int(i) for i in orig if tau[int(i)] == 0.0}
+        assert zero_orig.issubset(set(int(i) for i in pr))
+
+    sel_zero, info_zero = solve_bcd_morse(M, target, coords, pools, extremality=tau, morse_reg=0.0, force_cpu=True)
+    assert np.array_equal(sel_zero, sel_base)
+    assert np.isclose(info_zero["morse_penalty"], 0.0)
+
+    sel_reg, info_reg = solve_bcd_morse(M, target, coords, pools, extremality=tau, morse_reg=0.5, force_cpu=True)
+    assert sel_base[0] not in set(int(x) for x in sel_reg)
+    assert np.isclose(info_reg["train_loss"], info_reg["data_loss"] + info_reg["morse_penalty"], atol=1e-12)
+
+
+def test_perseus_coreset_and_weights_from_barcodes():
+    from gbm.topology import (
+        compute_topological_scenario_weights,
+        featurize_perseus_barcodes,
+        select_perseus_coreset,
+    )
+
+    # Precomputed barcodes representing 2 distinct topological clusters: 4 near-identical low-pers & 2 high-pers outliers
+    bcs = [
+        [np.array([[0.1, 0.2], [0.0, np.inf]]), np.array([[0.2, 0.25]])],
+        [np.array([[0.1, 0.21], [0.0, np.inf]]), np.array([[0.2, 0.24]])],
+        [np.array([[0.1, 0.19], [0.0, np.inf]]), np.empty((0, 2))],
+        [np.array([[0.11, 0.20], [0.0, np.inf]]), np.array([[0.21, 0.25]])],
+        [np.array([[0.2, 1.5], [0.4, 1.4], [0.0, np.inf]]), np.array([[0.3, 1.3], [0.5, 1.4]])],
+        [np.array([[0.25, 1.6], [0.35, 1.35], [0.0, np.inf]]), np.array([[0.4, 1.4], [0.6, 1.3]])],
+    ]
+    feats = featurize_perseus_barcodes(bcs, maxdim=1)
+    assert feats.shape == (6, 2 * (100 + 4))
+    assert np.all(np.isfinite(feats))
+
+    w0 = compute_topological_scenario_weights(feats, gamma=0.0)
+    assert np.allclose(w0, 1.0)
+
+    w1 = compute_topological_scenario_weights(bcs, gamma=1.0, maxdim=1)
+    assert np.isclose(float(w1.mean()), 1.0)
+    # Dense cluster (idx 0..3) gets downweighted vs sparser high-pers outlier cluster (idx 4..5)
+    assert float(w1[4]) > float(w1[0])
+
+    c_idx, c_w = select_perseus_coreset(feats, m=3, weights=w1, standardize=False)
+    assert c_idx.shape == (3,) and len(set(c_idx.tolist())) == 3
+    assert c_w.shape == (3,) and np.isclose(float(c_w.mean()), 1.0)
+    # Coreset should span both the dense low-persistence cluster and outlier high-persistence cluster
+    assert len({4, 5}.intersection(set(c_idx.tolist()))) >= 1
+    assert len({0, 1, 2, 3}.intersection(set(c_idx.tolist()))) >= 1
+
+
+def test_cli_design_with_morse_flags_and_version_210(tmp_path, capsys):
+    import pandas as pd
+    import gbm
+    from gbm.cli import main as cli_main
+
+    assert gbm.__version__ == "2.1.0"
+    assert isinstance(gbm.has_perseus(), bool)
+
+    xs = np.linspace(-8.0, 8.0, 6, dtype=np.float32)
+    ys = np.linspace(1.5, 8.5, 5, dtype=np.float32)
+    zs = np.linspace(-10.0, 10.0, 6, dtype=np.float32)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    cx, cy, cz = X.ravel(), Y.ravel(), Z.ravel()
+
+    paths = []
+    for s in range(3):
+        c = 4e-5 + 1e-5 * np.cos(0.25 * cx + 0.1 * cz + s)
+        p = tmp_path / f"morse_{s}.csv"
+        pd.DataFrame({"X": cx, "Y": cy, "Z": cz, "Carbon": c}).to_csv(p, index=False)
+        paths.append(str(p))
+
+    out_csv = tmp_path / "morse_layout.csv"
+    rc = cli_main([
+        "design", "--scenarios", *paths, "--conc-col", "Carbon", "--k", "4",
+        "--zone", "overhead", "--morse-prune-pct", "15", "--morse-reg", "0.02",
+        "--out-csv", str(out_csv),
+    ])
+    assert rc == 0
+    out_txt = capsys.readouterr().out
+    assert "loso_cv_rel_mae=" in out_txt and "N/A" not in out_txt
+    out_df = pd.read_csv(out_csv)
+    assert len(out_df) == 4
+    assert bool((out_df["Y_m"] >= 3.0 - 1e-3).all())

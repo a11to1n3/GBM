@@ -19,7 +19,7 @@ jobs:
           PYTHONPATH=src python experiments/v2/generate_figures_and_tables.py \
             --only-tables --results-dir results/v2 --tab-dir /tmp/gbm_tab_ci
           diff -ru /tmp/gbm_tab_ci manuscript/tables
-      - name: Install plotting extras and run 18 standalone CPU unit tests
+      - name: Install plotting extras and run 22 standalone CPU unit tests
         run: |
           pip install -e ".[dev,plotting]"
           PYTHONPATH=src pytest -v tests/test_gbm_v2.py

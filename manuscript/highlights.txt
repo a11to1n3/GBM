@@ -1,5 +1,5 @@
 Multi-scenario discrete BCD suits passive non-negative pneumatic manifolds.
 Soft-Voronoi covers rank 1st on BeLuVa 80/20 (8.33%) & Leave-Regime (10.46%).
-Spatial cover regularisation cuts OOD error vs unconstrained BCD & K-means.
-Cross-barn transfer halves zero-CFD error; wind-tunnel & 5,606-h barn tested.
+Perseus-FPS coresets cut subsampling error by 0.63-1.26 pp (95% CIs < 0).
+Chebyshev-1 & Graph-Morse match Perseus H0 and cut Yi LOCO error to 4.71%.
 Joint CO2+NH3 manifolds cut ratio MAE 34% (3D) / 29% (overhead) vs CO2-only.

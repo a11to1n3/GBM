@@ -424,6 +424,300 @@ def solve_bcd(
     }
 
 
+def prune_pools_by_morse(
+    pools: Sequence[np.ndarray],
+    extremality: np.ndarray,
+    prune_pct: float = 10.0,
+    min_per_pool: Optional[int] = None,
+) -> List[np.ndarray]:
+    """Prune top ``prune_pct``% highest-extremality candidates per pool while preserving feasibility.
+
+    Computes the ``(100 - prune_pct)`` percentile within each pool (when ``max(tau[pool]) > 0``),
+    retains at least ``min_per_pool`` candidates (default ``max(1, len(pools))``), preserves
+    non-extreme (``tau <= 0``) cells, and verifies Hall's distinct-representative condition.
+    """
+    tau = np.asarray(extremality, dtype=np.float64).ravel()
+    pct = float(prune_pct)
+    if pct <= 0.0:
+        return [np.asarray(p, dtype=np.int32).copy() for p in pools]
+    if pct >= 100.0:
+        raise ValueError(f"prune_pct must be < 100, got {prune_pct}")
+
+    n_pts = tau.size
+    k = len(pools)
+    req_floor = max(1, k) if min_per_pool is None else max(1, int(min_per_pool))
+    cur_pct = pct
+    while True:
+        if cur_pct <= 0.0:
+            return [np.asarray(p, dtype=np.int32).copy() for p in pools]
+        pruned: List[np.ndarray] = []
+        for p in pools:
+            arr = np.asarray(p, dtype=np.int32)
+            if arr.size == 0:
+                raise ValueError("Cover pool is empty; cannot prune.")
+            t_p = tau[arr]
+            if float(np.max(t_p)) <= 0.0:
+                pruned.append(arr.copy())
+                continue
+            thr = float(np.percentile(t_p, 100.0 - cur_pct))
+            keep = arr[(t_p <= thr) | (t_p <= 0.0)]
+            if keep.size >= min(req_floor, arr.size):
+                pruned.append(keep.astype(np.int32, copy=False))
+            else:
+                pruned.append(arr.copy())
+        try:
+            _repair_distinct_start(pruned, None, n_pts)
+            return pruned
+        except ValueError:
+            cur_pct = 0.5 * cur_pct if cur_pct > 1.0 else 0.0
+
+
+def _best_in_pool_morse_cpu(
+    M_T: np.ndarray,
+    rem_diff: np.ndarray,
+    pool: np.ndarray,
+    occ: set[int],
+    pen: np.ndarray,
+    k: int,
+) -> Tuple[int, float]:
+    """Find unoccupied pool member minimizing L1 residual plus Morse penalty on CPU."""
+    sub = np.array([c for c in pool.tolist() if c not in occ], dtype=np.int32)
+    if sub.size == 0:
+        return -1, float("inf")
+    diff = M_T[sub] + rem_diff[None, :]
+    scores = np.abs(diff).mean(axis=1) / float(k) + pen[sub]
+    bi = int(np.argmin(scores))
+    return int(sub[bi]), float(scores[bi])
+
+
+def _best_in_pool_morse_gpu(
+    M_T_gpu: "torch.Tensor",
+    rem_diff_gpu: "torch.Tensor",
+    pool_gpu: "torch.Tensor",
+    occ_t: Optional["torch.Tensor"],
+    pen_gpu: "torch.Tensor",
+    k: int,
+) -> Tuple[int, float]:
+    """Find unoccupied pool member minimizing L1 residual plus Morse penalty on GPU."""
+    if occ_t is not None and occ_t.numel() > 0:
+        keep = ~torch.isin(pool_gpu, occ_t)
+        sub_t = pool_gpu[keep]
+    else:
+        sub_t = pool_gpu
+    n_sub = int(sub_t.numel())
+    if n_sub == 0:
+        return -1, float("inf")
+    n_scen = int(M_T_gpu.shape[1])
+    chunk = max(1, 2_000_000 // max(n_scen, 1))
+    if n_sub <= chunk:
+        diff = M_T_gpu[sub_t] + rem_diff_gpu.unsqueeze(0)
+        scores = torch.abs(diff).mean(dim=1) / float(k) + pen_gpu[sub_t]
+        min_val, min_pos = torch.min(scores, dim=0)
+        return int(sub_t[int(min_pos.item())].item()), float(min_val.item())
+    best_idx = -1
+    best_val = float("inf")
+    for s0 in range(0, n_sub, chunk):
+        sl = sub_t[s0 : s0 + chunk]
+        diff = M_T_gpu[sl] + rem_diff_gpu.unsqueeze(0)
+        scores = torch.abs(diff).mean(dim=1) / float(k) + pen_gpu[sl]
+        mv, mp = torch.min(scores, dim=0)
+        v = float(mv.item())
+        if v < best_val:
+            best_val = v
+            best_idx = int(sl[int(mp.item())].item())
+    return best_idx, best_val
+
+
+def solve_bcd_morse(
+    M: np.ndarray,
+    target: np.ndarray,
+    coords: np.ndarray,
+    pools: List[np.ndarray],
+    extremality: Optional[np.ndarray] = None,
+    morse_reg: float = 0.0,
+    max_sweeps: int = 25,
+    n_starts: int = 3,
+    init_override: Optional[List[np.ndarray]] = None,
+    force_cpu: bool = False,
+    M_T: Optional[np.ndarray] = None,
+    M_T_gpu: Optional["torch.Tensor"] = None,
+    target_gpu: Optional["torch.Tensor"] = None,
+    gpu_pools: Optional[List["torch.Tensor"]] = None,
+    centroid_start_cache: Optional[np.ndarray] = None,
+) -> Tuple[np.ndarray, Dict[str, float]]:
+    """Run Discrete Morse-regularized Block Coordinate Descent over cover pools."""
+    lam = float(morse_reg)
+    if extremality is None or lam <= 0.0:
+        sel, info = solve_bcd(
+            M,
+            target,
+            coords,
+            pools,
+            max_sweeps=max_sweeps,
+            n_starts=n_starts,
+            init_override=init_override,
+            force_cpu=force_cpu,
+            M_T=M_T,
+            M_T_gpu=M_T_gpu,
+            target_gpu=target_gpu,
+            gpu_pools=gpu_pools,
+            centroid_start_cache=centroid_start_cache,
+        )
+        out_info = dict(info)
+        out_info["data_loss"] = float(info["train_loss"])
+        out_info["morse_penalty"] = 0.0
+        out_info["morse_reg"] = 0.0
+        return sel, out_info
+
+    S, N = M.shape
+    k = len(pools)
+    tau = np.asarray(extremality, dtype=np.float64).ravel()
+    if tau.size != N:
+        raise ValueError(f"extremality length {tau.size} does not match M.shape[1]={N}")
+
+    pen64 = (lam / float(k)) * tau
+    pen32 = pen64.astype(np.float32)
+    scale_floor = max(float(np.mean(np.abs(target))) * 1e-12, 1e-30)
+    use_gpu = (not force_cpu) and _HAS_CUDA and (N >= _GPU_MIN_N)
+
+    if M_T is None:
+        M_T = _as_MT(M)
+
+    cand_winners: List[Tuple[np.ndarray, int, bool]] = []
+    if use_gpu:
+        if M_T_gpu is None:
+            M_T_gpu = torch.as_tensor(M_T, dtype=torch.float32, device="cuda")
+        if target_gpu is None:
+            target_gpu = torch.as_tensor(target, dtype=torch.float32, device="cuda")
+        if gpu_pools is None:
+            gpu_pools = [torch.as_tensor(p, dtype=torch.int64, device="cuda") for p in pools]
+        pen_gpu = torch.as_tensor(pen32, dtype=torch.float32, device="cuda")
+        if init_override is not None:
+            starts = [_repair_distinct_start(pools, st, N) for st in init_override]
+        else:
+            starts = _init_cover_starts(
+                M_T,
+                target,
+                coords,
+                pools,
+                n_starts=n_starts,
+                M_T_gpu=M_T_gpu,
+                target_gpu=target_gpu,
+                gpu_pools=gpu_pools,
+                centroid_start_cache=centroid_start_cache,
+            )
+
+        for st in starts:
+            sel = st.copy()
+            sel_t = torch.as_tensor(sel, dtype=torch.int64, device="cuda")
+            cur_sum_gpu = M_T_gpu[sel_t].sum(dim=0)
+            cur_pen = float(pen64[sel].sum())
+            cur_loss = float(torch.abs(cur_sum_gpu / float(k) - target_gpu).mean().item()) + cur_pen
+            sweeps = 0
+            hit_cap = False
+            for sw in range(max_sweeps):
+                sweeps = sw + 1
+                changed = False
+                for r in range(k):
+                    old_idx = int(sel[r])
+                    rem_sum_gpu = cur_sum_gpu - M_T_gpu[old_idx]
+                    rem_diff_gpu = rem_sum_gpu - float(k) * target_gpu
+                    rem_pen = float(pen64[sel].sum() - pen64[old_idx])
+                    occ_list = [int(sel[j]) for j in range(k) if j != r]
+                    occ_t = torch.tensor(occ_list, dtype=torch.int64, device="cuda") if occ_list else None
+                    cand_idx, cand_score = _best_in_pool_morse_gpu(
+                        M_T_gpu, rem_diff_gpu, gpu_pools[r], occ_t, pen_gpu, k
+                    )
+                    cand_loss = cand_score + rem_pen
+                    tol = 1e-7 * max(cur_loss, scale_floor)
+                    if cand_idx >= 0 and cand_idx != old_idx and cand_loss < cur_loss - tol:
+                        sel[r] = cand_idx
+                        cur_sum_gpu = rem_sum_gpu + M_T_gpu[cand_idx]
+                        cur_loss = cand_loss
+                        changed = True
+                if not changed:
+                    break
+            else:
+                hit_cap = True
+            cand_winners.append((sel, sweeps, hit_cap))
+    else:
+        if init_override is not None:
+            starts = [_repair_distinct_start(pools, st, N) for st in init_override]
+        else:
+            starts = _init_cover_starts(
+                M_T,
+                target,
+                coords,
+                pools,
+                n_starts=n_starts,
+                centroid_start_cache=centroid_start_cache,
+            )
+        for st in starts:
+            sel = st.copy()
+            cur_sum = M_T[sel].sum(axis=0)
+            cur_pen = float(pen64[sel].sum())
+            cur_loss = float(np.abs(cur_sum / float(k) - target).mean()) + cur_pen
+            sweeps = 0
+            hit_cap = False
+            for sw in range(max_sweeps):
+                sweeps = sw + 1
+                changed = False
+                for r in range(k):
+                    old_idx = int(sel[r])
+                    rem_sum = cur_sum - M_T[old_idx]
+                    rem_diff = rem_sum - float(k) * target
+                    rem_pen = float(pen64[sel].sum() - pen64[old_idx])
+                    occ = {int(sel[j]) for j in range(k) if j != r}
+                    cand_idx, cand_score = _best_in_pool_morse_cpu(
+                        M_T, rem_diff, pools[r], occ, pen32, k
+                    )
+                    cand_loss = cand_score + rem_pen
+                    tol = 1e-7 * max(cur_loss, scale_floor)
+                    if cand_idx >= 0 and cand_idx != old_idx and cand_loss < cur_loss - tol:
+                        sel[r] = cand_idx
+                        cur_sum = rem_sum + M_T[cand_idx]
+                        cur_loss = cand_loss
+                        changed = True
+                if not changed:
+                    break
+            else:
+                hit_cap = True
+            cand_winners.append((sel, sweeps, hit_cap))
+
+    # Select winning start using exact float64 penalized loss
+    M64 = M.astype(np.float64)
+    tgt64 = target.astype(np.float64)
+    best_sel = cand_winners[0][0]
+    best_sweeps = cand_winners[0][1]
+    best_hit_cap = cand_winners[0][2]
+    best_data_loss = float("inf")
+    best_pen_loss = float("inf")
+    best_loss = float("inf")
+
+    for sel, sw, hc in cand_winners:
+        d_loss = float(np.abs(M64[:, sel].mean(axis=1) - tgt64).mean())
+        p_loss = float(pen64[sel].sum())
+        tot = d_loss + p_loss
+        if tot < best_loss:
+            best_loss = tot
+            best_data_loss = d_loss
+            best_pen_loss = p_loss
+            best_sel = sel
+            best_sweeps = sw
+            best_hit_cap = hc
+
+    return best_sel, {
+        "train_loss": best_loss,
+        "data_loss": best_data_loss,
+        "morse_penalty": best_pen_loss,
+        "morse_reg": lam,
+        "n_sweeps": best_sweeps,
+        "hit_cap": int(best_hit_cap),
+        "tol_rel": 1e-7,
+        "scale_floor": scale_floor,
+    }
+
+
 def fit_greedy_ms(
     M: np.ndarray,
     target: np.ndarray,
