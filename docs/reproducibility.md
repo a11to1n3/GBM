@@ -22,11 +22,12 @@ All compact aggregated benchmark outputs (`results/v2/pilot_*.json`, `results/v2
 # 0. Install core + optional GPU/plotting extras
 pip install -e ".[gpu,plotting,dev]"
 
-# 1. CPU Unit Tests (12 synthetic checks, no raw CFD required)
+# 1. CPU Unit Tests (13 synthetic checks, no raw CFD required)
 PYTHONPATH=src pytest -v tests/test_gbm_v2.py
 
-# 2. Synthetic Quickstart Smoke Test
+# 2. Synthetic Quickstart & Barn Commissioning Workflow
 PYTHONPATH=src python examples/quickstart.py
+PYTHONPATH=src python examples/barn_sensor_placement_workflow.py
 
 # 3. Held-Out BeLuVa Benchmark (15 equal-weight + 3 weighted comparators across 36 cells)
 PYTHONPATH=src python experiments/v2/beluva_benchmark.py \
@@ -46,7 +47,7 @@ PYTHONPATH=src python experiments/v2/stress_tests.py \
 # 6. Empirical Wind-Tunnel & Full-Scale Dairy Barn Validation
 PYTHONPATH=src python experiments/v2/experimental_validation.py \
   --yi-dir path/to/4.Concentration \
-  --willink-csv path/to/Final_Longterm_Dataset_with_CH4_Dummerstorf.csv \
+  --dummerstorf-csv path/to/Final_Longterm_Dataset_with_CH4_Dummerstorf.csv \
   --out results/v2/pilot_experimental.json
 
 # 7. Regenerate Publication Tables Only (no raw CFD required; uses archived results/v2/*.json)

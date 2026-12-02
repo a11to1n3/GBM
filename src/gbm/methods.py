@@ -653,7 +653,7 @@ def fit_nnls_simplex_weights(
     mu_train: np.ndarray,
     sel: Sequence[int],
 ) -> np.ndarray:
-    """Fit non-negative linear combination weights (w >= 0) for fixed sensors on normalized matrix."""
+    """Fit non-negative linear combination weights (w >= 0, empirically sum ~ 1) for fixed sensors on normalised M_tr."""
     M_tr, _ = prepare_objective(C_train, mu_train, "rel")
     X_tr = M_tr[:, sel].astype(np.float64)
     y_tr = np.ones(len(M_tr), dtype=np.float64)

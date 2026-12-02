@@ -328,3 +328,50 @@ def test_disjoint_zero_overlap_partition():
     stats_sv0 = measure_cover_overlap(p_sv0, len(coords))
     assert stats_sv0["frac_multi_pool"] == 0.0
     assert abs(stats_sv0["mean_memberships"] - 1.0) < 1e-6
+
+
+def test_cli_design_multiscenario_and_csv_export(tmp_path):
+    import pandas as pd
+    from gbm.cli import main as cli_main
+
+    rng = np.random.default_rng(11)
+    xs = np.linspace(-17.1, 17.1, 12, dtype=np.float32)
+    ys = np.linspace(0.5, 10.5, 8, dtype=np.float32)
+    zs = np.linspace(-30.0, 30.0, 12, dtype=np.float32)
+    X, Y, Z = np.meshgrid(xs, ys, zs, indexing="ij")
+    roof_y = 5.5 + 6.0 * (1.0 - np.abs(X) / 17.1)
+    m = Y <= roof_y + 1e-3
+    coords_x, coords_y, coords_z = X[m], Y[m], Z[m]
+
+    scen_paths = []
+    for s in range(3):
+        c_co2 = 4e-5 + 1e-5 * np.sin(0.1 * coords_x + s) + 2e-6 * rng.random(len(coords_x))
+        c_nh3 = 3e-9 + 1e-9 * np.cos(0.05 * coords_z + s)
+        df = pd.DataFrame({
+            "X": coords_x,
+            "Y": coords_y,
+            "Z": coords_z,
+            "CO2": c_co2.astype(np.float32),
+            "NH3": c_nh3.astype(np.float32),
+        })
+        p = tmp_path / f"scen_{s}.csv"
+        df.to_csv(p, index=False)
+        scen_paths.append(str(p))
+
+    out_csv = tmp_path / "layout.csv"
+    rc = cli_main([
+        "design",
+        "--scenarios", *scen_paths,
+        "--conc-col", "CO2,NH3",
+        "--k", "6",
+        "--zone", "overhead_4m_alley",
+        "--out-csv", str(out_csv),
+    ])
+    assert rc == 0 and out_csv.exists()
+    out_df = pd.read_csv(out_csv)
+    assert len(out_df) == 6
+    assert len(out_df[["X_m", "Y_m", "Z_m"]].drop_duplicates()) == 6
+    in_alley = out_df["X_m"].abs() <= 3.5
+    assert bool((out_df.loc[in_alley, "Y_m"] >= 4.0 - 1e-3).all())
+    assert bool((out_df.loc[~in_alley, "Y_m"] >= 3.0 - 1e-3).all())
+    assert bool((out_df["drop_length_m"] >= 0.0).all())

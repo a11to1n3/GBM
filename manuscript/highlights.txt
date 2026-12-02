@@ -1,0 +1,5 @@
+Multi-scenario discrete BCD matches pneumatic equal-flow sensor manifolds.
+Soft-Voronoi covers rank 1st on BeLuVa CFD (8.33 +/- 1.75% held-out MAE).
+Spatial cover regularisation cuts OOD error vs unconstrained search & K-means.
+Validated on wind-tunnel tracer (L2CO #1) and 5,606-h full-scale barn data.
+Overhead (>=3m), 5.7m truss & joint CO2+NH3 manifolds cut ratio MAE by 34%.

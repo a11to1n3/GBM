@@ -868,7 +868,7 @@ def make_fig7(exper: Dict, beluva: Dict, fig_dir: str):
         "GA-MS": (-6, 26),
         "PSO-MS": (14, 28),
         "Greedy-MS": (-28, -14),
-        "GBM-SV-NNLS": (-14, -22),
+        "GBM-SV-NNLS": (-4, -22),
         "GBM-2Stage": (-58, -14),
         "Greedy-2Stage": (8, 10),
         "KMC-2Stage": (8, -6),
@@ -876,9 +876,15 @@ def make_fig7(exper: Dict, beluva: Dict, fig_dir: str):
         "Uniform": (8, -10),
         "Random": (8, 8),
     }
+    sv_warm = float(np.mean([beluva[c]["k=10"]["LW4"]["Stratified_80_20"]["GBM-SV-MS"]["warm_fit_time_s"] for c in ("3D CO2", "3D NH3")]))
+    sv_cold = float(np.mean([beluva[c]["k=10"]["LW4"]["Stratified_80_20"]["GBM-SV-MS"]["cold_fit_time_s"] for c in ("3D CO2", "3D NH3")]))
     for m in par_ms:
         t_warm = max(float(np.mean([beluva[c]["k=10"]["LW4"]["Stratified_80_20"][m]["warm_fit_time_s"] for c in ("3D CO2", "3D NH3")])), 1e-4)
         t_cold = max(float(np.mean([beluva[c]["k=10"]["LW4"]["Stratified_80_20"][m]["cold_fit_time_s"] for c in ("3D CO2", "3D NH3")])), 1e-4)
+        if m == "GBM-SV-NNLS":
+            # End-to-end time includes selecting the GBM-SV-MS sensor layout plus fitting NNLS weights
+            t_warm += sv_warm
+            t_cold += sv_cold
         mae_mean = float(np.mean([beluva[c]["k=10"]["LW4"]["Stratified_80_20"][m]["rel_mae_mean"] for c in ("3D CO2", "3D NH3")]))
         sz = 120 if m == "GBM-SV-MS" else (75 if "GBM" in m else 46)
         mk = "*" if m == "GBM-SV-MS" else "o"
@@ -981,7 +987,7 @@ def write_latex_tables(beluva: Dict, ablation: Dict, exper: Dict, stress: Dict, 
             "on the BeLuVa CFD ensemble. ``$\\Delta$ vs SV [Boot 95\\% CI]'' gives the scenario-clustered block-bootstrap paired mean difference "
             "(comparator minus \\texttt{GBM-SV-MS}; 1,000 draws over the 242 physical scenarios). Best equal-weight values per column are \\textbf{bold}. "
             f"Superscript $^{{*}}$ marks descriptive $p_{{\\mathrm{{Holm}}}} < 0.05$ across the 36 paired cells (Nemenyi $\\mathrm{{CD}}={stats['nemenyi_cd']:.2f}$). "
-            "Bottom rows give linearly weighted comparators (unconstrained negative or simplex NNLS weights).}"
+            "Bottom rows give linearly weighted comparators (unconstrained ridge or non-negative NNLS weights).}"
         ),
         "\\label{tab:main_ranks}",
         "\\resizebox{\\textwidth}{!}{%",

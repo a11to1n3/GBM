@@ -539,14 +539,20 @@ def _check_no_nan_inf(obj, path: str = "") -> List[str]:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--yi-dir", default="data/external/yi2026/4.Concentration")
-    parser.add_argument("--willink-csv", default="data/external/willink2020/Final_Longterm_Dataset_with_CH4_Dummerstorf.csv")
+    parser.add_argument(
+        "--dummerstorf-csv",
+        "--willink-csv",
+        dest="dummerstorf_csv",
+        default="data/external/willink2020/Final_Longterm_Dataset_with_CH4_Dummerstorf.csv",
+        help="Path to Janke et al. (2020a) Dummerstorf 6-line CSV (alias --willink-csv supported).",
+    )
     parser.add_argument("--out", default="results/v2/pilot_experimental.json")
     args = parser.parse_args()
     os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
     t0 = time.perf_counter()
     res = {
         "yi2026_windtunnel_gas": run_yi2026(args.yi_dir),
-        "janke2020a_dummerstorf": run_janke2020a(args.willink_csv),
+        "janke2020a_dummerstorf": run_janke2020a(args.dummerstorf_csv),
     }
     bad = _check_no_nan_inf(res, "pilot_experimental")
     assert not bad, f"NaN/Inf detected: {bad[:10]}"
